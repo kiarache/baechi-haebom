@@ -85,6 +85,8 @@ function App() {
   })
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState('')
+  // 축척 점·측정 점을 눈금에 붙일지 여부. 화면 설정이라 저장하지 않는다.
+  const [magnet, setMagnet] = useState(true)
   // 축척·측정에 쓰는 두 점. 좌표는 모두 이미지 px이며 App이 유일한 소유자다.
   const [segment, setSegment] = useState<Segment>(EMPTY_SEGMENT)
   const [lengthValue, setLengthValue] = useState('')
@@ -310,6 +312,8 @@ function App() {
         onSave={handleSave}
         onExport={handleExport}
         status={status}
+        magnet={magnet}
+        onMagnetChange={setMagnet}
       />
       {mode === 'calibrate' && (
         <form
@@ -370,6 +374,7 @@ function App() {
             dispatch={dispatch}
             mode={mode}
             segment={segment}
+            magnet={magnet}
             onSegmentChange={handleSegmentChange}
             onViewChange={handleViewChange}
             stageRef={stageRef}

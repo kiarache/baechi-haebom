@@ -13,6 +13,8 @@ import {
 } from 'react-konva'
 import { cmToPx, pxToCm } from '../model/scale'
 import type { Point } from '../model/types'
+import type { Gray } from '../floorplan/ticks'
+import { snapToTick, toGray } from '../floorplan/ticks'
 import type { Action, State } from '../state/projectReducer'
 
 // 두 점 모두 이미지 px 좌표다. 축척 맞추기·치수 재기에서 공통으로 쓴다.
@@ -23,6 +25,7 @@ export type PlanCanvasProps = {
   dispatch: (a: Action) => void
   mode: 'edit' | 'calibrate' | 'measure'
   segment: Segment
+  magnet: boolean
   onSegmentChange: (segment: Segment) => void
   stageRef: React.RefObject<Konva.Stage | null>
   onViewChange?: (view: number) => void
@@ -38,15 +41,20 @@ const HANDLE_STROKE_WIDTH = 2
 const HANDLE_HIT_STROKE = 28
 const HANDLE_LABEL_FONT_SIZE = 10
 const SEGMENT_LINE_WIDTH = 2
+// 눈금 자석 반경은 화면 기준 24px이다. 좌표 계산 전에 view로 나누어 이미지 px로 쓴다.
+const MAGNET_RADIUS_SCREEN_PX = 24
+const SNAP_FLASH_MS = 600
 const COLOR_A = '#dc2626'
 const COLOR_B = '#2563eb'
 const COLOR_SEGMENT = '#475569'
+const COLOR_SNAP = '#16a34a'
 
 export function PlanCanvas({
   state,
   dispatch,
   mode,
   segment,
+  magnet,
   onSegmentChange,
   stageRef,
   onViewChange,
@@ -99,6 +107,59 @@ export function PlanCanvas({
   const backgroundImage =
     loadedImage !== null && loadedImage.dataUrl === imageDataUrl ? loadedImage.image : null
 
+  // 눈금 탐색용 밝기 이미지는 평면도 dataURL이 바뀔 때 한 번만 계산해 둔다.
+  const grayRef = useRef<Gray | null>(null)
+  const [flashHandle, setFlashHandle] = useState<'a' | 'b' | null>(null)
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const floorplanWidth = floorplan?.widthPx ?? 0
+  const floorplanHeight = floorplan?.heightPx ?? 0
+
+  useEffect(() => {
+    grayRef.current = null
+  }, [imageDataUrl])
+
+  useEffect(() => {
+    if (backgroundImage === null || floorplanWidth <= 0 || floorplanHeight <= 0) return
+    const canvas = document.createElement('canvas')
+    canvas.width = floorplanWidth
+    canvas.height = floorplanHeight
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (context === null) return
+    context.drawImage(backgroundImage, 0, 0, floorplanWidth, floorplanHeight)
+    try {
+      grayRef.current = toGray(context.getImageData(0, 0, floorplanWidth, floorplanHeight))
+    } catch {
+      // 캔버스를 읽을 수 없는 환경에서는 자석 없이 그대로 동작한다.
+      grayRef.current = null
+    }
+  }, [backgroundImage, floorplanWidth, floorplanHeight])
+
+  // 붙은 핸들은 잠깐 초록 테두리로 보여 준다.
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current)
+    },
+    [],
+  )
+
+  const flashSnap = (endpoint: 'a' | 'b') => {
+    if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current)
+    setFlashHandle(endpoint)
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null
+      setFlashHandle(null)
+    }, SNAP_FLASH_MS)
+  }
+
+  // 반경 안에 눈금이 있으면 그 선분 위의 점으로, 없으면 원래 점 그대로 돌려준다.
+  const snapPoint = (point: Point): { point: Point; snapped: boolean } => {
+    if (!magnet || view <= 0) return { point, snapped: false }
+    const gray = grayRef.current
+    if (gray === null) return { point, snapped: false }
+    const snapped = snapToTick(gray, point, MAGNET_RADIUS_SCREEN_PX / view)
+    return snapped === null ? { point, snapped: false } : { point: snapped, snapped: true }
+  }
+
   const lastViewRef = useRef(0)
   useEffect(() => {
     if (view <= 0 || lastViewRef.current === view) return
@@ -118,10 +179,12 @@ export function PlanCanvas({
       // Konva 포인터 좌표는 Stage scale이 적용되지 않은 화면 px이므로 이미지 px로 되돌린다.
       const point: Point = { x: pointer.x / view, y: pointer.y / view }
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
+      const snapped = snapPoint(point)
+      if (snapped.snapped) flashSnap(segment.a === null ? 'a' : 'b')
       if (segment.a === null) {
-        onSegmentChange({ a: point, b: null })
+        onSegmentChange({ a: snapped.point, b: null })
       } else {
-        onSegmentChange({ a: segment.a, b: point })
+        onSegmentChange({ a: segment.a, b: snapped.point })
       }
       // 두 점 찍는 중에는 Stage 클릭으로 선택을 해제하지 않는다.
       return
@@ -149,6 +212,23 @@ export function PlanCanvas({
     )
   }
 
+  // 드래그 중에는 손가락을 그대로 따라가고, 놓는 순간에만 눈금으로 붙인다.
+  const endHandleDrag = (
+    endpoint: 'a' | 'b',
+    event: Konva.KonvaEventObject<DragEvent>,
+  ) => {
+    event.cancelBubble = true
+    const point = { x: event.target.x(), y: event.target.y() }
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
+    const snapped = snapPoint(point)
+    if (snapped.snapped) flashSnap(endpoint)
+    onSegmentChange(
+      endpoint === 'a'
+        ? { a: snapped.point, b: segment.b }
+        : { a: segment.a, b: snapped.point },
+    )
+  }
+
   // 핸들 탭·드래그가 Stage pointerclick(새 점 찍기)로 이어지지 않게 막는다.
   const stopBubble = (event: Konva.KonvaEventObject<Event>) => {
     event.cancelBubble = true
@@ -167,17 +247,25 @@ export function PlanCanvas({
       })}
       onDragStart={stopBubble}
       onDragMove={event => moveHandle(endpoint, event)}
-      onDragEnd={stopBubble}
+      onDragEnd={event => endHandleDrag(endpoint, event)}
       onPointerDown={stopBubble}
       onPointerClick={stopBubble}
     >
       <Circle
         radius={HANDLE_RADIUS / view}
         fill={fill}
-        stroke="#ffffff"
+        stroke={flashHandle === endpoint ? COLOR_SNAP : '#ffffff'}
         strokeWidth={HANDLE_STROKE_WIDTH / view}
         hitStrokeWidth={HANDLE_HIT_STROKE / view}
       />
+      {flashHandle === endpoint && (
+        <Circle
+          radius={(HANDLE_RADIUS + 5) / view}
+          stroke={COLOR_SNAP}
+          strokeWidth={(SEGMENT_LINE_WIDTH + 1) / view}
+          listening={false}
+        />
+      )}
       <Text
         text={label}
         fontSize={HANDLE_LABEL_FONT_SIZE / view}

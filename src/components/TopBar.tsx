@@ -10,6 +10,8 @@ export type TopBarProps = {
   onSave: () => void
   onExport: () => void
   status: string
+  magnet: boolean
+  onMagnetChange: (on: boolean) => void
 }
 
 export function TopBar({
@@ -22,6 +24,8 @@ export function TopBar({
   onSave,
   onExport,
   status,
+  magnet,
+  onMagnetChange,
 }: TopBarProps) {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -49,6 +53,14 @@ export function TopBar({
           치수 재기
         </button>
       )}
+      <label className="top-bar-magnet">
+        <input
+          type="checkbox"
+          checked={magnet}
+          onChange={event => onMagnetChange(event.target.checked)}
+        />
+        <span>눈금 자석</span>
+      </label>
       {canCancel && (
         <button type="button" onClick={onCancel}>
           취소
