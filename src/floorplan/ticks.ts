@@ -13,10 +13,10 @@ const MERGE_GAP = 2
 // 눈금 가운데 높이에서 이만큼 떨어진 좌우(또는 위아래) 픽셀이 밝아야 가는 눈금으로 인정한다.
 const SIDE_GAP = 4
 
-type Axis = 'vertical' | 'horizontal'
+export type Axis = 'vertical' | 'horizontal'
 
 // 세로 눈금이면 pos가 x, start~end가 y 구간. 가로 눈금이면 pos가 y, start~end가 x 구간.
-type Tick = { axis: Axis; pos: number; start: number; end: number }
+export type Tick = { axis: Axis; pos: number; start: number; end: number }
 
 type TickGroup = { positions: number[]; start: number; end: number; lastPos: number }
 
@@ -144,6 +144,33 @@ function mergeTicks(candidates: Tick[], axis: Axis): Tick[] {
       start: group.start,
       end: group.end,
     }))
+}
+
+// 이미지 전체에서 눈금 후보를 한 번에 찾는다. 자동 축척이 숫자마다 띠 안의 눈금을
+// 골라야 해서, 숫자 수만큼 전체 이미지를 다시 훑지 않도록 미리 계산해 둔다.
+export function findTicks(gray: Gray): Tick[] {
+  const { width, height, data } = gray
+  if (width <= 0 || height <= 0 || data.length < width * height) return []
+  return [
+    ...mergeTicks(columnTicks(gray, 0, width - 1), 'vertical'),
+    ...mergeTicks(rowTicks(gray, 0, height - 1), 'horizontal'),
+  ]
+}
+
+// 눈금 선분이 [bandStart, bandEnd] 구간과 겹치면 그 띠에 속한 눈금으로 본다.
+// 자동 축척에서 숫자 bbox 중앙 ±30px 띠를 넘겨 쓴다.
+export function ticksInBand(
+  ticks: Tick[],
+  axis: Axis,
+  bandStart: number,
+  bandEnd: number,
+): Tick[] {
+  if (!Number.isFinite(bandStart) || !Number.isFinite(bandEnd)) return []
+  const low = Math.min(bandStart, bandEnd)
+  const high = Math.max(bandStart, bandEnd)
+  return ticks.filter(
+    tick => tick.axis === axis && tick.start <= high && tick.end >= low,
+  )
 }
 
 function distanceToTick(tick: Tick, point: Point): number {

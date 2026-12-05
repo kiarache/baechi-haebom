@@ -6,7 +6,10 @@ import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
 import type { Segment } from './components/PlanCanvas'
 import { TopBar } from './components/TopBar'
-import { imageFileToDataUrl } from './floorplan/loadImage'
+import { imageFileToDataUrl, dataUrlToGray } from './floorplan/loadImage'
+import { proposeScale } from './floorplan/autoScale'
+import type { ScaleProposal } from './floorplan/autoScale'
+import { readDimensionNumbers } from './floorplan/ocr'
 import { createItem } from './model/items'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
@@ -24,6 +27,8 @@ const CALIBRATE_DONE =
 const MEASURE_STATUS = '잴 두 점을 차례로 누르세요.'
 const MEASURE_HINT_ONE = '반대쪽 끝을 누르세요.'
 const MEASURE_HINT_TWO = '점을 끌어서 위치를 맞추세요.'
+const AUTO_SCALE_BUSY = '도면 숫자를 읽는 중… (처음 한 번 약 8MB를 내려받습니다)'
+const AUTO_SCALE_FAILED = '자동으로 찾지 못했습니다. 두 점을 직접 찍어 주세요.'
 const SAME_POINTS_ERROR = '두 점이 같습니다. 다른 두 점을 눌러 주세요.'
 const SAVE_QUOTA_ERROR = '저장 공간이 부족합니다. 더 작은 평면도 이미지를 사용해 주세요.'
 const SAVE_UNAVAILABLE_ERROR = '이 브라우저에서는 저장할 수 없습니다.'
@@ -77,6 +82,14 @@ function lengthMmValue(lengthCm: number): string {
   return String(Number((lengthCm * 10).toFixed(3)))
 }
 
+// OCR 자동 축척 결과 안내. mm는 소수점 없이 보여 준다.
+function autoScaleMessage(proposal: ScaleProposal): string {
+  const mm = Math.round(proposal.lengthCm * 10)
+  const checkMm = Math.round(proposal.checkLengthCm * 10)
+  const diff = (proposal.diffRatio * 100).toFixed(1)
+  return `가로 ${mm}mm 선을 찾았습니다(세로 ${checkMm}mm로 확인, 차이 ${diff}%). 점 위치를 확인하고 맞으면 적용을 누르세요.`
+}
+
 function App() {
   // 저장된 프로젝트가 있으면 그 상태로 시작한다(없으면 빈 프로젝트).
   const [state, dispatch] = useReducer(projectReducer, initialState, () => {
@@ -91,6 +104,9 @@ function App() {
   const [segment, setSegment] = useState<Segment>(EMPTY_SEGMENT)
   const [lengthValue, setLengthValue] = useState('')
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>('mm')
+  const [autoScaleBusy, setAutoScaleBusy] = useState(false)
+  // 진행 중인 자동 축척 결과를 무시하기 위한 시퀀스. 취소·새 업로드·모드 이탈에서 올린다.
+  const autoScaleSeqRef = useRef(0)
   const stageRef = useRef<Konva.Stage | null>(null)
   // PNG 내보내기의 pixelRatio = 1 / view. 리렌더 없이 최신 배율만 참조한다.
   const viewRef = useRef(1)
@@ -112,6 +128,12 @@ function App() {
 
   const handleViewChange = useCallback((nextView: number) => {
     viewRef.current = nextView
+  }, [])
+
+  // 진행 중인 자동 축척이 있으면 결과를 버린다.
+  const invalidateAutoScale = useCallback(() => {
+    autoScaleSeqRef.current += 1
+    setAutoScaleBusy(false)
   }, [])
 
   const handleSave = useCallback(() => {
@@ -152,6 +174,7 @@ function App() {
   const uploadSeqRef = useRef(0)
   const handleFile = useCallback(async (file: File) => {
     const seq = ++uploadSeqRef.current
+    invalidateAutoScale()
     setStatus(LOADING_STATUS)
     try {
       // pdf.js(약 1MB)는 PDF를 올릴 때만 불러온다.
@@ -175,7 +198,7 @@ function App() {
       // 실패해도 기존 평면도는 그대로 두고 상태 문구만 바꾼다.
       setStatus(error instanceof Error ? error.message : '파일을 불러오지 못했습니다.')
     }
-  }, [])
+  }, [invalidateAutoScale])
 
   // 새 가구는 평면도 중앙에 놓는다. 좌표·크기는 모두 cm로 저장한다.
   const handleAddItem = useCallback(
@@ -195,6 +218,7 @@ function App() {
       setStatus('먼저 평면도를 올려 주세요.')
       return
     }
+    invalidateAutoScale()
     // 저장된 축척 기준선이 있으면 그 두 점과 길이를 그대로 불러와 이어서 고친다.
     const saved = floorplan.calibration
     setMode('calibrate')
@@ -202,22 +226,54 @@ function App() {
     setLengthUnit('mm')
     setLengthValue(saved === null ? '' : lengthMmValue(saved.lengthCm))
     setStatus('')
-  }, [floorplan])
+  }, [floorplan, invalidateAutoScale])
 
   const handleMeasure = useCallback(() => {
     if (floorplan === null || floorplan.pxPerCm === null) return
+    invalidateAutoScale()
     setMode('measure')
     setSegment(EMPTY_SEGMENT)
     setLengthValue('')
     setStatus(MEASURE_STATUS)
-  }, [floorplan])
+  }, [floorplan, invalidateAutoScale])
 
   const handleCancelMode = useCallback(() => {
+    invalidateAutoScale()
     setMode('edit')
     setSegment(EMPTY_SEGMENT)
     setLengthValue('')
     setStatus('')
-  }, [])
+  }, [invalidateAutoScale])
+
+  // 자동 축척: OCR로 도면 숫자를 읽고 눈금으로 두 점을 찾아 폼만 채운다.
+  // 자동 적용은 하지 않고, 사용자가 점 위치를 확인한 뒤 적용을 누른다.
+  const handleAutoScale = useCallback(async () => {
+    if (floorplan === null) return
+    const seq = ++autoScaleSeqRef.current
+    setAutoScaleBusy(true)
+    setStatus(AUTO_SCALE_BUSY)
+    try {
+      const [words, gray] = await Promise.all([
+        readDimensionNumbers(floorplan.imageDataUrl, floorplan.widthPx, floorplan.heightPx),
+        dataUrlToGray(floorplan.imageDataUrl, floorplan.widthPx, floorplan.heightPx),
+      ])
+      if (seq !== autoScaleSeqRef.current) return
+      const proposal = proposeScale(words, gray)
+      if (proposal === null) {
+        setStatus(AUTO_SCALE_FAILED)
+        return
+      }
+      setSegment({ a: proposal.a, b: proposal.b })
+      setLengthUnit('mm')
+      setLengthValue(lengthMmValue(proposal.lengthCm))
+      setStatus(autoScaleMessage(proposal))
+    } catch {
+      if (seq !== autoScaleSeqRef.current) return
+      setStatus(AUTO_SCALE_FAILED)
+    } finally {
+      if (seq === autoScaleSeqRef.current) setAutoScaleBusy(false)
+    }
+  }, [floorplan])
 
   // 두 점을 찍거나 끌 때마다 호출된다. 측정 모드에서만 상태 문구를 실시간으로 갱신한다.
   const handleSegmentChange = useCallback(
@@ -271,6 +327,7 @@ function App() {
   }, [mode, handleCancelMode, state.selectedId])
 
   const handleApplyCalibration = useCallback(() => {
+    invalidateAutoScale()
     const a: Point | null = segment.a
     const b: Point | null = segment.b
     if (a === null || b === null) return
@@ -296,7 +353,7 @@ function App() {
     setLengthValue('')
     setMode('edit')
     setStatus(CALIBRATE_DONE)
-  }, [segment, lengthUnit, lengthValue])
+  }, [segment, lengthUnit, lengthValue, invalidateAutoScale])
 
   const calibrateReady = segment.a !== null && segment.b !== null
 
@@ -342,10 +399,13 @@ function App() {
             <option value="mm">mm</option>
             <option value="cm">cm</option>
           </select>
-          <button type="submit" disabled={!calibrateReady}>
+          <button type="button" onClick={handleAutoScale} disabled={autoScaleBusy}>
+            자동 축척
+          </button>
+          <button type="submit" disabled={!calibrateReady || autoScaleBusy}>
             적용
           </button>
-          <button type="button" onClick={handleResetSegment}>
+          <button type="button" onClick={handleResetSegment} disabled={autoScaleBusy}>
             점 다시 찍기
           </button>
           <button type="button" onClick={handleCancelMode}>

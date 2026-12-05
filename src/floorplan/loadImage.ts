@@ -1,3 +1,6 @@
+import type { Gray } from './ticks'
+import { toGray } from './ticks'
+
 export const MAX_SIDE_PX = 2000
 
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
@@ -26,6 +29,24 @@ export function canvasToFloorplan(
   ctx.fillRect(0, 0, size.w, size.h)
   ctx.drawImage(src, 0, 0, size.w, size.h)
   return { dataUrl: canvas.toDataURL('image/jpeg', 0.85), widthPx: size.w, heightPx: size.h }
+}
+
+// 저장된 평면도 dataURL을 눈금 탐색용 회색조 이미지로 바꾼다. 좌표는 이미지 px 그대로다.
+export async function dataUrlToGray(
+  dataUrl: string,
+  widthPx: number,
+  heightPx: number,
+): Promise<Gray> {
+  const image = new Image()
+  image.src = dataUrl
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = widthPx
+  canvas.height = heightPx
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (context === null) throw new Error('이미지를 처리할 수 없습니다.')
+  context.drawImage(image, 0, 0, widthPx, heightPx)
+  return toGray(context.getImageData(0, 0, widthPx, heightPx))
 }
 
 export async function imageFileToDataUrl(
