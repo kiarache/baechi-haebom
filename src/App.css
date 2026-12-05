@@ -92,6 +92,12 @@
   overflow-wrap: anywhere;
 }
 
+.top-bar-export-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
 .calibrate-form {
   position: relative;
   z-index: 4;

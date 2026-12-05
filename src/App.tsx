@@ -11,6 +11,7 @@ import { createItem } from './model/items'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
 import { initialState, projectReducer } from './state/projectReducer'
+import { loadProject, saveProject } from './storage/projectStore'
 
 const DISCLAIMER = 'LH와 무관한 비공식 서비스입니다. 배치 결과는 참고용이며 실측이 필요합니다.'
 const LOADING_STATUS = '불러오는 중…'
@@ -19,6 +20,16 @@ const MEASURE_STATUS = '잴 두 점을 차례로 누르세요.'
 const CALIBRATE_ERROR = '길이는 0보다 커야 하고 두 점은 달라야 합니다.'
 const CALIBRATE_DONE =
   '축척을 맞췄습니다. "치수 재기"로 다른 벽을 재서 확인해 보세요.'
+const SAVE_QUOTA_ERROR = '저장 공간이 부족합니다. 더 작은 평면도 이미지를 사용해 주세요.'
+const SAVE_UNAVAILABLE_ERROR = '이 브라우저에서는 저장할 수 없습니다.'
+const SAVE_SUCCESS = '저장했습니다.'
+const EXPORT_EMPTY_ERROR = '먼저 평면도를 올려 주세요.'
+const EXPORT_NO_STAGE_ERROR = '내보낼 화면이 없습니다.'
+const EXPORT_FILENAME = 'baechi-haebom.png'
+
+function saveErrorMessage(reason: 'quota' | 'unavailable'): string {
+  return reason === 'quota' ? SAVE_QUOTA_ERROR : SAVE_UNAVAILABLE_ERROR
+}
 
 type Mode = 'edit' | 'calibrate' | 'measure'
 type LengthUnit = 'cm' | 'mm'
@@ -28,19 +39,70 @@ function isPdfFile(file: File): boolean {
 }
 
 function App() {
-  const [state, dispatch] = useReducer(projectReducer, initialState)
+  // 저장된 프로젝트가 있으면 그 상태로 시작한다(없으면 빈 프로젝트).
+  const [state, dispatch] = useReducer(projectReducer, initialState, () => {
+    const saved = loadProject()
+    return saved === null ? initialState : { project: saved, selectedId: null }
+  })
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState('')
   const [calibrationPoints, setCalibrationPoints] = useState<{ a: Point; b: Point } | null>(null)
   const [lengthValue, setLengthValue] = useState('')
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>('mm')
   const stageRef = useRef<Konva.Stage | null>(null)
+  // PNG 내보내기의 pixelRatio = 1 / view. 리렌더 없이 최신 배율만 참조한다.
+  const viewRef = useRef(1)
   const floorplan = state.project.floorplan
   const pxPerCm = floorplan?.pxPerCm ?? null
   const canMeasure = pxPerCm !== null
   const addDisabled = floorplan === null || pxPerCm === null
   const selectedItem =
     state.project.items.find(item => item.id === state.selectedId) ?? null
+
+  // 프로젝트가 바뀔 때마다 디바운스 없이 즉시 저장한다. 저장 성공은 다른
+  // 안내 문구를 지우지 않고, 실패했을 때만 이유를 표시한다.
+  useEffect(() => {
+    const result = saveProject(state.project)
+    if (result.ok) return
+    // oxlint-disable-next-line react-hooks/set-state-in-effect -- 저장 실패를 사용자에게 알리는 상태 변경이다.
+    setStatus(saveErrorMessage(result.reason))
+  }, [state.project])
+
+  const handleViewChange = useCallback((nextView: number) => {
+    viewRef.current = nextView
+  }, [])
+
+  const handleSave = useCallback(() => {
+    const result = saveProject(state.project)
+    setStatus(result.ok ? SAVE_SUCCESS : saveErrorMessage(result.reason))
+  }, [state.project])
+
+  const handleExport = useCallback(() => {
+    if (floorplan === null) {
+      setStatus(EXPORT_EMPTY_ERROR)
+      return
+    }
+    // 선택 강조선이 사라진 다음 프레임에 그려야 PNG에 선택 표시가 남지 않는다.
+    dispatch({ type: 'select', id: null })
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const stage = stageRef.current
+        if (stage === null) {
+          setStatus(EXPORT_NO_STAGE_ERROR)
+          return
+        }
+        const view = viewRef.current
+        const pixelRatio = view > 0 && Number.isFinite(view) ? Math.max(1, 1 / view) : 1
+        const dataUrl = stage.toDataURL({ pixelRatio })
+        const link = document.createElement('a')
+        link.href = dataUrl
+        link.download = EXPORT_FILENAME
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      })
+    })
+  }, [floorplan])
 
   const handleFile = useCallback(async (file: File) => {
     setStatus(LOADING_STATUS)
@@ -64,9 +126,6 @@ function App() {
       setStatus(error instanceof Error ? error.message : '파일을 불러오지 못했습니다.')
     }
   }, [])
-
-  // Task 11에서 저장·내보내기를 연결할 자리. 이번 Task에서는 버튼만 렌더한다.
-  const handlePlaceholder = useCallback(() => {}, [])
 
   // 새 가구는 평면도 중앙에 놓는다. 좌표·크기는 모두 cm로 저장한다.
   const handleAddItem = useCallback(
@@ -190,8 +249,8 @@ function App() {
         canMeasure={canMeasure}
         onCancel={handleCancelMode}
         canCancel={mode !== 'edit'}
-        onSave={handlePlaceholder}
-        onExport={handlePlaceholder}
+        onSave={handleSave}
+        onExport={handleExport}
         status={status}
       />
       {mode === 'calibrate' && calibrationPoints !== null && (
@@ -235,6 +294,7 @@ function App() {
             dispatch={dispatch}
             mode={mode}
             onTwoPoints={handleTwoPoints}
+            onViewChange={handleViewChange}
             stageRef={stageRef}
           />
           {selectedItem !== null && (
