@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type Konva from 'konva'
 import './App.css'
+import { FurniturePanel } from './components/FurniturePanel'
+import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
 import { TopBar } from './components/TopBar'
 import { imageFileToDataUrl } from './floorplan/loadImage'
 import { pdfFileToDataUrl } from './floorplan/pdfToImage'
+import { createItem } from './model/items'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
 import { initialState, projectReducer } from './state/projectReducer'
@@ -35,6 +38,9 @@ function App() {
   const floorplan = state.project.floorplan
   const pxPerCm = floorplan?.pxPerCm ?? null
   const canMeasure = pxPerCm !== null
+  const addDisabled = floorplan === null || pxPerCm === null
+  const selectedItem =
+    state.project.items.find(item => item.id === state.selectedId) ?? null
 
   const handleFile = useCallback(async (file: File) => {
     setStatus(LOADING_STATUS)
@@ -62,6 +68,19 @@ function App() {
   // Task 11에서 저장·내보내기를 연결할 자리. 이번 Task에서는 버튼만 렌더한다.
   const handlePlaceholder = useCallback(() => {}, [])
 
+  // 새 가구는 평면도 중앙에 놓는다. 좌표·크기는 모두 cm로 저장한다.
+  const handleAddItem = useCallback(
+    (spec: { name: string; wCm: number; dCm: number }) => {
+      if (floorplan === null || floorplan.pxPerCm === null) return
+      const at = {
+        xCm: pxToCm(floorplan.widthPx / 2, floorplan.pxPerCm),
+        yCm: pxToCm(floorplan.heightPx / 2, floorplan.pxPerCm),
+      }
+      dispatch({ type: 'addItem', item: createItem(spec, at) })
+    },
+    [floorplan],
+  )
+
   const handleCalibrate = useCallback(() => {
     if (floorplan === null) {
       setStatus('먼저 평면도를 올려 주세요.')
@@ -88,15 +107,41 @@ function App() {
     setStatus('')
   }, [])
 
-  // 모드 중에는 Esc로 빠져나올 수 있다.
+  // Esc로 모드에서 빠져나오고, 편집 모드에서는 선택 가구 단축키를 처리한다.
+  // 입력 중에는 단축키를 가로채지 않는다.
   useEffect(() => {
-    if (mode === 'edit') return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') handleCancelMode()
+      if (event.key === 'Escape') {
+        if (mode !== 'edit') handleCancelMode()
+        return
+      }
+      if (mode !== 'edit' || state.selectedId === null) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tagName = target.tagName
+        if (
+          tagName === 'INPUT' ||
+          tagName === 'SELECT' ||
+          tagName === 'TEXTAREA' ||
+          target.isContentEditable
+        ) {
+          return
+        }
+      }
+      if (event.key === 'r' || event.key === 'R') {
+        event.preventDefault()
+        dispatch({ type: 'rotateItem', id: state.selectedId })
+        return
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault()
+        dispatch({ type: 'deleteItem', id: state.selectedId })
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mode, handleCancelMode])
+  }, [mode, handleCancelMode, state.selectedId])
 
   const handleTwoPoints = useCallback(
     (a: Point, b: Point) => {
@@ -182,15 +227,26 @@ function App() {
           </button>
         </form>
       )}
-      <main className="app-canvas">
-        <PlanCanvas
-          state={state}
-          dispatch={dispatch}
-          mode={mode}
-          onTwoPoints={handleTwoPoints}
-          stageRef={stageRef}
-        />
-      </main>
+      <div className="app-body">
+        <FurniturePanel onAdd={handleAddItem} disabled={addDisabled} />
+        <main className="app-canvas">
+          <PlanCanvas
+            state={state}
+            dispatch={dispatch}
+            mode={mode}
+            onTwoPoints={handleTwoPoints}
+            stageRef={stageRef}
+          />
+          {selectedItem !== null && (
+            <ItemToolbar
+              item={selectedItem}
+              onRotate={() => dispatch({ type: 'rotateItem', id: selectedItem.id })}
+              onDuplicate={() => dispatch({ type: 'duplicateItem', id: selectedItem.id })}
+              onDelete={() => dispatch({ type: 'deleteItem', id: selectedItem.id })}
+            />
+          )}
+        </main>
+      </div>
       <footer className="app-footer">{DISCLAIMER}</footer>
     </div>
   )
