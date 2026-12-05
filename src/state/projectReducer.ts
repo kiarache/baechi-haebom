@@ -23,7 +23,7 @@ export function projectReducer(state: State, action: Action): State {
   switch (action.type) {
     case 'setFloorplan':
       return {
-        ...state,
+        selectedId: null,
         project: {
           ...state.project,
           floorplan: {

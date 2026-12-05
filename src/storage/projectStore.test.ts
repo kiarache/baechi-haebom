@@ -32,3 +32,7 @@ test('정상 평면도는 불러옴', () => {
   const ok: Project = { ...p, floorplan: { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2 } }
   saveProject(ok); expect(loadProject()).toEqual(ok)
 })
+test('평면도 폭이 0이면 null', () => {
+  const fp = { imageDataUrl: 'data:x', widthPx: 0, heightPx: 600, pxPerCm: 2 }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
+})

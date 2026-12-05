@@ -55,3 +55,10 @@ test('불러오면 프로젝트가 교체되고 선택이 해제된다', () => {
   expect(s.project).toEqual(project)
   expect(s.selectedId).toBeNull()
 })
+test('새 평면도를 올리면 선택 해제, 가구는 유지', () => {
+  const item = createItem({ name: 'a', wCm: 10, dCm: 10 }, { xCm: 0, yCm: 0 })
+  let s = projectReducer(withPlan, { type: 'addItem', item })
+  s = projectReducer(s, { type: 'setFloorplan', imageDataUrl: 'data:y', widthPx: 500, heightPx: 400 })
+  expect(s.selectedId).toBeNull()
+  expect(s.project.items).toHaveLength(1)
+})

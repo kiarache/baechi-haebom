@@ -111,7 +111,8 @@ export function PlanCanvas({
     )
   }, [mode])
 
-  const handleStageClick = (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+  // pointerclick 하나만 쓴다: click+tap을 같이 걸면 휴대폰에서 탭 한 번에 두 번 실행된다(Konva 문서).
+  const handleStageClick = (event: Konva.KonvaEventObject<PointerEvent>) => {
     if (picking) {
       if (view <= 0) return
       const stage = stageRef.current ?? event.target.getStage()
@@ -149,8 +150,7 @@ export function PlanCanvas({
             height={floorplan.heightPx * view}
             scaleX={view}
             scaleY={view}
-            onClick={handleStageClick}
-            onTap={handleStageClick}
+            onPointerClick={handleStageClick}
           >
             <Layer>
               {backgroundImage !== null && (
@@ -174,8 +174,12 @@ export function PlanCanvas({
                       y={cmToPx(item.yCm, pxPerCm)}
                       rotation={item.rotation}
                       draggable={mode === 'edit'}
-                      onClick={() => handleSelect(item.id)}
-                      onTap={() => handleSelect(item.id)}
+                      // 가구 중심이 평면도 밖으로 나가 선택·삭제할 수 없게 되는 것을 막는다.
+                      dragBoundFunc={pos => ({
+                        x: Math.min(Math.max(pos.x, 0), containerWidth),
+                        y: Math.min(Math.max(pos.y, 0), floorplan.heightPx * view),
+                      })}
+                      onPointerClick={() => handleSelect(item.id)}
                       onDragEnd={event => {
                         dispatch({
                           type: 'moveItem',

@@ -386,6 +386,7 @@
 
 .plan-canvas {
   position: relative;
+  touch-action: none; /* 캔버스 위 터치는 스크롤·확대 대신 Konva가 받는다 */
   width: 100%;
   max-width: 100%;
   overflow: hidden;

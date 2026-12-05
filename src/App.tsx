@@ -6,7 +6,6 @@ import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
 import { TopBar } from './components/TopBar'
 import { imageFileToDataUrl } from './floorplan/loadImage'
-import { pdfFileToDataUrl } from './floorplan/pdfToImage'
 import { createItem } from './model/items'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
@@ -104,12 +103,17 @@ function App() {
     })
   }, [floorplan])
 
+  // 로딩 중 다른 파일을 고르면 마지막에 고른 파일만 반영한다.
+  const uploadSeqRef = useRef(0)
   const handleFile = useCallback(async (file: File) => {
+    const seq = ++uploadSeqRef.current
     setStatus(LOADING_STATUS)
     try {
+      // pdf.js(약 1MB)는 PDF를 올릴 때만 불러온다.
       const loaded = isPdfFile(file)
-        ? await pdfFileToDataUrl(file)
+        ? await (await import('./floorplan/pdfToImage')).pdfFileToDataUrl(file)
         : await imageFileToDataUrl(file)
+      if (seq !== uploadSeqRef.current) return
       dispatch({
         type: 'setFloorplan',
         imageDataUrl: loaded.dataUrl,
@@ -122,6 +126,7 @@ function App() {
       setLengthValue('')
       setStatus('')
     } catch (error) {
+      if (seq !== uploadSeqRef.current) return
       // 실패해도 기존 평면도는 그대로 두고 상태 문구만 바꾼다.
       setStatus(error instanceof Error ? error.message : '파일을 불러오지 못했습니다.')
     }
@@ -211,6 +216,10 @@ function App() {
       }
       if (mode !== 'measure' || floorplan === null || floorplan.pxPerCm === null) return
       const distancePx = Math.hypot(b.x - a.x, b.y - a.y)
+      if (distancePx === 0) {
+        setStatus('두 점이 같습니다. 다른 두 점을 눌러 주세요.')
+        return
+      }
       const cm = pxToCm(distancePx, floorplan.pxPerCm)
       setStatus(`측정 길이: ${cm.toFixed(1)}cm (${(cm * 10).toFixed(0)}mm)`)
       setMode('edit')

@@ -35,7 +35,8 @@ function isProject(value: unknown): value is Project {
   if (value.floorplan !== null) {
     if (!isRecord(value.floorplan)) return false
     if (typeof value.floorplan.imageDataUrl !== 'string') return false
-    if (!isFiniteNumber(value.floorplan.widthPx) || !isFiniteNumber(value.floorplan.heightPx)) return false
+    const { widthPx, heightPx } = value.floorplan
+    if (!(isFiniteNumber(widthPx) && widthPx > 0 && isFiniteNumber(heightPx) && heightPx > 0)) return false
     const scale = value.floorplan.pxPerCm
     if (scale !== null && !(isFiniteNumber(scale) && scale > 0)) return false
   }
