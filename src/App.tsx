@@ -1,16 +1,24 @@
-import { useCallback, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type Konva from 'konva'
 import './App.css'
 import { PlanCanvas } from './components/PlanCanvas'
 import { TopBar } from './components/TopBar'
 import { imageFileToDataUrl } from './floorplan/loadImage'
 import { pdfFileToDataUrl } from './floorplan/pdfToImage'
+import { computePxPerCm, pxToCm } from './model/scale'
+import type { Point } from './model/types'
 import { initialState, projectReducer } from './state/projectReducer'
 
 const DISCLAIMER = 'LH와 무관한 비공식 서비스입니다. 배치 결과는 참고용이며 실측이 필요합니다.'
 const LOADING_STATUS = '불러오는 중…'
+const CALIBRATE_STATUS = '치수를 아는 벽의 양 끝 두 점을 차례로 누르세요.'
+const MEASURE_STATUS = '잴 두 점을 차례로 누르세요.'
+const CALIBRATE_ERROR = '길이는 0보다 커야 하고 두 점은 달라야 합니다.'
+const CALIBRATE_DONE =
+  '축척을 맞췄습니다. "치수 재기"로 다른 벽을 재서 확인해 보세요.'
 
 type Mode = 'edit' | 'calibrate' | 'measure'
+type LengthUnit = 'cm' | 'mm'
 
 function isPdfFile(file: File): boolean {
   return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
@@ -18,9 +26,15 @@ function isPdfFile(file: File): boolean {
 
 function App() {
   const [state, dispatch] = useReducer(projectReducer, initialState)
-  const [mode] = useState<Mode>('edit')
+  const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState('')
+  const [calibrationPoints, setCalibrationPoints] = useState<{ a: Point; b: Point } | null>(null)
+  const [lengthValue, setLengthValue] = useState('')
+  const [lengthUnit, setLengthUnit] = useState<LengthUnit>('mm')
   const stageRef = useRef<Konva.Stage | null>(null)
+  const floorplan = state.project.floorplan
+  const pxPerCm = floorplan?.pxPerCm ?? null
+  const canMeasure = pxPerCm !== null
 
   const handleFile = useCallback(async (file: File) => {
     setStatus(LOADING_STATUS)
@@ -34,6 +48,10 @@ function App() {
         widthPx: loaded.widthPx,
         heightPx: loaded.heightPx,
       })
+      // 새 평면도는 축척도 좌표 기준도 새로 시작한다.
+      setMode('edit')
+      setCalibrationPoints(null)
+      setLengthValue('')
       setStatus('')
     } catch (error) {
       // 실패해도 기존 평면도는 그대로 두고 상태 문구만 바꾼다.
@@ -41,20 +59,137 @@ function App() {
     }
   }, [])
 
-  // Task 9·11에서 연결할 자리. 이번 Task에서는 버튼만 렌더한다.
+  // Task 11에서 저장·내보내기를 연결할 자리. 이번 Task에서는 버튼만 렌더한다.
   const handlePlaceholder = useCallback(() => {}, [])
+
+  const handleCalibrate = useCallback(() => {
+    if (floorplan === null) {
+      setStatus('먼저 평면도를 올려 주세요.')
+      return
+    }
+    setMode('calibrate')
+    setCalibrationPoints(null)
+    setLengthValue('')
+    setStatus(CALIBRATE_STATUS)
+  }, [floorplan])
+
+  const handleMeasure = useCallback(() => {
+    if (floorplan === null || floorplan.pxPerCm === null) return
+    setMode('measure')
+    setCalibrationPoints(null)
+    setLengthValue('')
+    setStatus(MEASURE_STATUS)
+  }, [floorplan])
+
+  const handleCancelMode = useCallback(() => {
+    setMode('edit')
+    setCalibrationPoints(null)
+    setLengthValue('')
+    setStatus('')
+  }, [])
+
+  // 모드 중에는 Esc로 빠져나올 수 있다.
+  useEffect(() => {
+    if (mode === 'edit') return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleCancelMode()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mode, handleCancelMode])
+
+  const handleTwoPoints = useCallback(
+    (a: Point, b: Point) => {
+      if (mode === 'calibrate') {
+        setCalibrationPoints({ a, b })
+        setLengthValue('')
+        return
+      }
+      if (mode !== 'measure' || floorplan === null || floorplan.pxPerCm === null) return
+      const distancePx = Math.hypot(b.x - a.x, b.y - a.y)
+      const cm = pxToCm(distancePx, floorplan.pxPerCm)
+      setStatus(`측정 길이: ${cm.toFixed(1)}cm (${(cm * 10).toFixed(0)}mm)`)
+      setMode('edit')
+    },
+    [mode, floorplan],
+  )
+
+  const handleApplyCalibration = useCallback(() => {
+    if (calibrationPoints === null) return
+    const raw = lengthValue.trim() === '' ? Number.NaN : Number(lengthValue)
+    const lengthCm = lengthUnit === 'mm' ? raw / 10 : raw
+    let nextPxPerCm: number
+    try {
+      nextPxPerCm = computePxPerCm(calibrationPoints.a, calibrationPoints.b, lengthCm)
+    } catch (error) {
+      if (error instanceof RangeError) {
+        // 폼은 그대로 두고 다시 입력하게 한다.
+        setStatus(CALIBRATE_ERROR)
+        return
+      }
+      throw error
+    }
+    dispatch({ type: 'setScale', pxPerCm: nextPxPerCm })
+    setCalibrationPoints(null)
+    setLengthValue('')
+    setMode('edit')
+    setStatus(CALIBRATE_DONE)
+  }, [calibrationPoints, lengthUnit, lengthValue])
 
   return (
     <div className="app">
       <TopBar
         onFile={handleFile}
-        onCalibrate={handlePlaceholder}
+        onCalibrate={handleCalibrate}
+        onMeasure={handleMeasure}
+        canMeasure={canMeasure}
+        onCancel={handleCancelMode}
+        canCancel={mode !== 'edit'}
         onSave={handlePlaceholder}
         onExport={handlePlaceholder}
         status={status}
       />
+      {mode === 'calibrate' && calibrationPoints !== null && (
+        <form
+          className="calibrate-form"
+          onSubmit={event => {
+            event.preventDefault()
+            handleApplyCalibration()
+          }}
+        >
+          <span className="calibrate-form-title">벽 길이</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            value={lengthValue}
+            onChange={event => setLengthValue(event.target.value)}
+            aria-label="벽 길이"
+            autoFocus
+          />
+          <select
+            value={lengthUnit}
+            onChange={event => setLengthUnit(event.target.value === 'cm' ? 'cm' : 'mm')}
+            aria-label="길이 단위"
+          >
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+          </select>
+          <button type="submit">적용</button>
+          <button type="button" onClick={handleCancelMode}>
+            취소
+          </button>
+        </form>
+      )}
       <main className="app-canvas">
-        <PlanCanvas state={state} dispatch={dispatch} mode={mode} stageRef={stageRef} />
+        <PlanCanvas
+          state={state}
+          dispatch={dispatch}
+          mode={mode}
+          onTwoPoints={handleTwoPoints}
+          stageRef={stageRef}
+        />
       </main>
       <footer className="app-footer">{DISCLAIMER}</footer>
     </div>

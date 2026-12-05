@@ -1,7 +1,16 @@
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type Konva from 'konva'
-import { Group, Image as KonvaImage, Layer, Rect, Stage, Text } from 'react-konva'
+import {
+  Circle,
+  Group,
+  Image as KonvaImage,
+  Layer,
+  Line,
+  Rect,
+  Stage,
+  Text,
+} from 'react-konva'
 import { cmToPx, pxToCm } from '../model/scale'
 import type { Point } from '../model/types'
 import type { Action, State } from '../state/projectReducer'
@@ -17,11 +26,14 @@ export type PlanCanvasProps = {
 
 const EMPTY_MESSAGE = '평면도 이미지나 PDF를 올려 주세요.'
 const SCALE_HINT = '먼저 축척을 맞춰 주세요'
+const MARKER_RADIUS = 6
+const MARKER_STROKE_WIDTH = 2
 
 export function PlanCanvas({
   state,
   dispatch,
   mode,
+  onTwoPoints,
   stageRef,
   onViewChange,
 }: PlanCanvasProps) {
@@ -30,6 +42,16 @@ export function PlanCanvas({
   const [loadedImage, setLoadedImage] = useState<{ dataUrl: string; image: HTMLImageElement } | null>(
     null,
   )
+  // 두 점 찍기 진행 상태. 어느 모드에서 찍은 점인지 함께 저장해, 모드가 바뀐
+  // 첫 렌더부터 파생 값이 비어 보이게 한다(아래 effect가 상태도 정리한다).
+  const [picked, setPicked] = useState<{
+    mode: 'edit' | 'calibrate' | 'measure'
+    first: Point | null
+    segment: { a: Point; b: Point } | null
+  }>({ mode, first: null, segment: null })
+  const picking = mode === 'calibrate' || mode === 'measure'
+  const firstPoint = picked.mode === mode ? picked.first : null
+  const lastSegment = picked.mode === mode ? picked.segment : null
   const floorplan = state.project.floorplan
   const imageDataUrl = floorplan?.imageDataUrl ?? null
   const pxPerCm = floorplan?.pxPerCm ?? null
@@ -79,7 +101,34 @@ export function PlanCanvas({
     onViewChange?.(view)
   }, [view, onViewChange])
 
+  // 모드가 바뀌면(적용·취소·측정 완료 포함) 찍던 점과 완성된 선분을 지운다.
+  useEffect(() => {
+    // oxlint-disable-next-line react-hooks/set-state-in-effect -- 모드 prop 변화에 내부 점 상태를 맞춘다.
+    setPicked(previous =>
+      previous.mode === mode && previous.first === null && previous.segment === null
+        ? previous
+        : { mode, first: null, segment: null },
+    )
+  }, [mode])
+
   const handleStageClick = (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    if (picking) {
+      if (view <= 0) return
+      const stage = stageRef.current ?? event.target.getStage()
+      const pointer = stage?.getPointerPosition()
+      if (pointer === null || pointer === undefined) return
+      // Konva 포인터 좌표는 Stage scale이 적용되지 않은 화면 px이므로 이미지 px로 되돌린다.
+      const point: Point = { x: pointer.x / view, y: pointer.y / view }
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
+      if (firstPoint === null) {
+        setPicked({ mode, first: point, segment: null })
+      } else {
+        setPicked({ mode, first: null, segment: { a: firstPoint, b: point } })
+        onTwoPoints?.(firstPoint, point)
+      }
+      // 두 점 찍는 중에는 Stage 클릭으로 선택을 해제하지 않는다.
+      return
+    }
     if (event.target === event.target.getStage() || event.target.name() === 'floorplan') {
       dispatch({ type: 'select', id: null })
     }
@@ -161,6 +210,51 @@ export function PlanCanvas({
                     </Group>
                   )
                 })}
+              {picking && firstPoint !== null && (
+                <Circle
+                  x={firstPoint.x}
+                  y={firstPoint.y}
+                  radius={MARKER_RADIUS / view}
+                  strokeWidth={MARKER_STROKE_WIDTH / view}
+                  fill="rgba(220, 38, 38, 0.9)"
+                  stroke="#ffffff"
+                  listening={false}
+                />
+              )}
+              {picking && lastSegment !== null && (
+                <>
+                  <Line
+                    points={[
+                      lastSegment.a.x,
+                      lastSegment.a.y,
+                      lastSegment.b.x,
+                      lastSegment.b.y,
+                    ]}
+                    stroke="#dc2626"
+                    strokeWidth={MARKER_STROKE_WIDTH / view}
+                    dash={[8 / view, 6 / view]}
+                    listening={false}
+                  />
+                  <Circle
+                    x={lastSegment.a.x}
+                    y={lastSegment.a.y}
+                    radius={MARKER_RADIUS / view}
+                    strokeWidth={MARKER_STROKE_WIDTH / view}
+                    fill="rgba(220, 38, 38, 0.9)"
+                    stroke="#ffffff"
+                    listening={false}
+                  />
+                  <Circle
+                    x={lastSegment.b.x}
+                    y={lastSegment.b.y}
+                    radius={MARKER_RADIUS / view}
+                    strokeWidth={MARKER_STROKE_WIDTH / view}
+                    fill="rgba(220, 38, 38, 0.9)"
+                    stroke="#ffffff"
+                    listening={false}
+                  />
+                </>
+              )}
             </Layer>
           </Stage>
           {pxPerCm === null && <div className="plan-canvas-hint">{SCALE_HINT}</div>}

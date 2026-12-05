@@ -3,12 +3,26 @@ import type { ChangeEvent } from 'react'
 export type TopBarProps = {
   onFile: (f: File) => void
   onCalibrate: () => void
+  onMeasure: () => void
+  canMeasure: boolean
+  onCancel: () => void
+  canCancel: boolean
   onSave: () => void
   onExport: () => void
   status: string
 }
 
-export function TopBar({ onFile, onCalibrate, onSave, onExport, status }: TopBarProps) {
+export function TopBar({
+  onFile,
+  onCalibrate,
+  onMeasure,
+  canMeasure,
+  onCancel,
+  canCancel,
+  onSave,
+  onExport,
+  status,
+}: TopBarProps) {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (file !== undefined) onFile(file)
@@ -30,6 +44,16 @@ export function TopBar({ onFile, onCalibrate, onSave, onExport, status }: TopBar
       <button type="button" onClick={onCalibrate}>
         축척 맞추기
       </button>
+      {canMeasure && (
+        <button type="button" onClick={onMeasure}>
+          치수 재기
+        </button>
+      )}
+      {canCancel && (
+        <button type="button" onClick={onCancel}>
+          취소
+        </button>
+      )}
       <button type="button" onClick={onSave}>
         저장
       </button>
