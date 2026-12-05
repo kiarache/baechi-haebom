@@ -24,3 +24,11 @@ test('기타 예외는 unavailable', () => {
   expect(saveProject(p)).toEqual({ ok: false, reason: 'unavailable' })
   vi.restoreAllMocks()
 })
+test('평면도 축척이 숫자가 아니면 null', () => {
+  const fp = { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 'x' }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
+})
+test('정상 평면도는 불러옴', () => {
+  const ok: Project = { ...p, floorplan: { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2 } }
+  saveProject(ok); expect(loadProject()).toEqual(ok)
+})
