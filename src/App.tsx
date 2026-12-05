@@ -4,6 +4,7 @@ import './App.css'
 import { FurniturePanel } from './components/FurniturePanel'
 import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
+import type { Segment } from './components/PlanCanvas'
 import { TopBar } from './components/TopBar'
 import { imageFileToDataUrl } from './floorplan/loadImage'
 import { createItem } from './model/items'
@@ -14,17 +15,24 @@ import { loadProject, saveProject } from './storage/projectStore'
 
 const DISCLAIMER = 'LH와 무관한 비공식 서비스입니다. 배치 결과는 참고용이며 실측이 필요합니다.'
 const LOADING_STATUS = '불러오는 중…'
-const CALIBRATE_STATUS = '치수를 아는 벽의 양 끝 두 점을 차례로 누르세요.'
-const MEASURE_STATUS = '잴 두 점을 차례로 누르세요.'
+const CALIBRATE_HINT_EMPTY = '치수선 한쪽 끝을 누르세요.'
+const CALIBRATE_HINT_ONE = '반대쪽 끝을 누르세요.'
+const CALIBRATE_HINT_TWO = '점을 끌어서 위치를 맞춘 뒤 길이를 입력하세요.'
 const CALIBRATE_ERROR = '길이는 0보다 커야 하고 두 점은 달라야 합니다.'
 const CALIBRATE_DONE =
   '축척을 맞췄습니다. "치수 재기"로 다른 벽을 재서 확인해 보세요.'
+const MEASURE_STATUS = '잴 두 점을 차례로 누르세요.'
+const MEASURE_HINT_ONE = '반대쪽 끝을 누르세요.'
+const MEASURE_HINT_TWO = '점을 끌어서 위치를 맞추세요.'
+const SAME_POINTS_ERROR = '두 점이 같습니다. 다른 두 점을 눌러 주세요.'
 const SAVE_QUOTA_ERROR = '저장 공간이 부족합니다. 더 작은 평면도 이미지를 사용해 주세요.'
 const SAVE_UNAVAILABLE_ERROR = '이 브라우저에서는 저장할 수 없습니다.'
 const SAVE_SUCCESS = '저장했습니다.'
 const EXPORT_EMPTY_ERROR = '먼저 평면도를 올려 주세요.'
 const EXPORT_NO_STAGE_ERROR = '내보낼 화면이 없습니다.'
 const EXPORT_FILENAME = 'baechi-haebom.png'
+
+const EMPTY_SEGMENT: Segment = { a: null, b: null }
 
 function saveErrorMessage(reason: 'quota' | 'unavailable'): string {
   return reason === 'quota' ? SAVE_QUOTA_ERROR : SAVE_UNAVAILABLE_ERROR
@@ -37,6 +45,38 @@ function isPdfFile(file: File): boolean {
   return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
 }
 
+function calibrateHint(segment: Segment): string {
+  if (segment.a === null) return CALIBRATE_HINT_EMPTY
+  if (segment.b === null) return CALIBRATE_HINT_ONE
+  return CALIBRATE_HINT_TWO
+}
+
+function measureHint(segment: Segment): string {
+  if (segment.a === null) return MEASURE_STATUS
+  if (segment.b === null) return MEASURE_HINT_ONE
+  return MEASURE_HINT_TWO
+}
+
+function segmentDistancePx(segment: Segment): number | null {
+  if (segment.a === null || segment.b === null) return null
+  return Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y)
+}
+
+// 측정은 저장하지 않고 상태 문구로만 보여 준다. 두 점을 끄는 동안에도 매번 다시 계산한다.
+function measureStatus(segment: Segment, pxPerCm: number): string {
+  if (segment.a === null) return MEASURE_STATUS
+  if (segment.b === null) return MEASURE_HINT_ONE
+  const distancePx = segmentDistancePx(segment) ?? 0
+  if (distancePx === 0) return SAME_POINTS_ERROR
+  const cm = pxToCm(distancePx, pxPerCm)
+  return `측정 길이: ${cm.toFixed(1)}cm (${(cm * 10).toFixed(0)}mm)`
+}
+
+// 저장된 calibration의 길이(cm)를 입력칸 기본 단위인 mm로 표시한다.
+function lengthMmValue(lengthCm: number): string {
+  return String(Number((lengthCm * 10).toFixed(3)))
+}
+
 function App() {
   // 저장된 프로젝트가 있으면 그 상태로 시작한다(없으면 빈 프로젝트).
   const [state, dispatch] = useReducer(projectReducer, initialState, () => {
@@ -45,7 +85,8 @@ function App() {
   })
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState('')
-  const [calibrationPoints, setCalibrationPoints] = useState<{ a: Point; b: Point } | null>(null)
+  // 축척·측정에 쓰는 두 점. 좌표는 모두 이미지 px이며 App이 유일한 소유자다.
+  const [segment, setSegment] = useState<Segment>(EMPTY_SEGMENT)
   const [lengthValue, setLengthValue] = useState('')
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>('mm')
   const stageRef = useRef<Konva.Stage | null>(null)
@@ -81,8 +122,10 @@ function App() {
       setStatus(EXPORT_EMPTY_ERROR)
       return
     }
-    // 선택 강조선이 사라진 다음 프레임에 그려야 PNG에 선택 표시가 남지 않는다.
+    // 선택 강조선과 축척 점·치수선이 PNG에 남지 않도록 먼저 edit 모드로 돌아간다.
     dispatch({ type: 'select', id: null })
+    if (mode !== 'edit') setMode('edit')
+    // 모드 전환이 화면에 반영된 다음 프레임에 그려야 핸들이 PNG에 남지 않는다.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const stage = stageRef.current
@@ -101,7 +144,7 @@ function App() {
         link.remove()
       })
     })
-  }, [floorplan])
+  }, [floorplan, mode])
 
   // 로딩 중 다른 파일을 고르면 마지막에 고른 파일만 반영한다.
   const uploadSeqRef = useRef(0)
@@ -122,7 +165,7 @@ function App() {
       })
       // 새 평면도는 축척도 좌표 기준도 새로 시작한다.
       setMode('edit')
-      setCalibrationPoints(null)
+      setSegment(EMPTY_SEGMENT)
       setLengthValue('')
       setStatus('')
     } catch (error) {
@@ -150,26 +193,44 @@ function App() {
       setStatus('먼저 평면도를 올려 주세요.')
       return
     }
+    // 저장된 축척 기준선이 있으면 그 두 점과 길이를 그대로 불러와 이어서 고친다.
+    const saved = floorplan.calibration
     setMode('calibrate')
-    setCalibrationPoints(null)
-    setLengthValue('')
-    setStatus(CALIBRATE_STATUS)
+    setSegment(saved === null ? EMPTY_SEGMENT : { a: saved.a, b: saved.b })
+    setLengthUnit('mm')
+    setLengthValue(saved === null ? '' : lengthMmValue(saved.lengthCm))
+    setStatus('')
   }, [floorplan])
 
   const handleMeasure = useCallback(() => {
     if (floorplan === null || floorplan.pxPerCm === null) return
     setMode('measure')
-    setCalibrationPoints(null)
+    setSegment(EMPTY_SEGMENT)
     setLengthValue('')
     setStatus(MEASURE_STATUS)
   }, [floorplan])
 
   const handleCancelMode = useCallback(() => {
     setMode('edit')
-    setCalibrationPoints(null)
+    setSegment(EMPTY_SEGMENT)
     setLengthValue('')
     setStatus('')
   }, [])
+
+  // 두 점을 찍거나 끌 때마다 호출된다. 측정 모드에서만 상태 문구를 실시간으로 갱신한다.
+  const handleSegmentChange = useCallback(
+    (next: Segment) => {
+      setSegment(next)
+      if (mode !== 'measure' || floorplan === null || floorplan.pxPerCm === null) return
+      setStatus(measureStatus(next, floorplan.pxPerCm))
+    },
+    [mode, floorplan],
+  )
+
+  const handleResetSegment = useCallback(() => {
+    setSegment(EMPTY_SEGMENT)
+    setStatus(mode === 'measure' ? MEASURE_STATUS : '')
+  }, [mode])
 
   // Esc로 모드에서 빠져나오고, 편집 모드에서는 선택 가구 단축키를 처리한다.
   // 입력 중에는 단축키를 가로채지 않는다.
@@ -207,33 +268,15 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [mode, handleCancelMode, state.selectedId])
 
-  const handleTwoPoints = useCallback(
-    (a: Point, b: Point) => {
-      if (mode === 'calibrate') {
-        setCalibrationPoints({ a, b })
-        setLengthValue('')
-        return
-      }
-      if (mode !== 'measure' || floorplan === null || floorplan.pxPerCm === null) return
-      const distancePx = Math.hypot(b.x - a.x, b.y - a.y)
-      if (distancePx === 0) {
-        setStatus('두 점이 같습니다. 다른 두 점을 눌러 주세요.')
-        return
-      }
-      const cm = pxToCm(distancePx, floorplan.pxPerCm)
-      setStatus(`측정 길이: ${cm.toFixed(1)}cm (${(cm * 10).toFixed(0)}mm)`)
-      setMode('edit')
-    },
-    [mode, floorplan],
-  )
-
   const handleApplyCalibration = useCallback(() => {
-    if (calibrationPoints === null) return
+    const a: Point | null = segment.a
+    const b: Point | null = segment.b
+    if (a === null || b === null) return
     const raw = lengthValue.trim() === '' ? Number.NaN : Number(lengthValue)
     const lengthCm = lengthUnit === 'mm' ? raw / 10 : raw
     let nextPxPerCm: number
     try {
-      nextPxPerCm = computePxPerCm(calibrationPoints.a, calibrationPoints.b, lengthCm)
+      nextPxPerCm = computePxPerCm(a, b, lengthCm)
     } catch (error) {
       if (error instanceof RangeError) {
         // 폼은 그대로 두고 다시 입력하게 한다.
@@ -242,12 +285,18 @@ function App() {
       }
       throw error
     }
-    dispatch({ type: 'setScale', pxPerCm: nextPxPerCm })
-    setCalibrationPoints(null)
+    dispatch({
+      type: 'setScale',
+      pxPerCm: nextPxPerCm,
+      calibration: { a, b, lengthCm },
+    })
+    setSegment(EMPTY_SEGMENT)
     setLengthValue('')
     setMode('edit')
     setStatus(CALIBRATE_DONE)
-  }, [calibrationPoints, lengthUnit, lengthValue])
+  }, [segment, lengthUnit, lengthValue])
+
+  const calibrateReady = segment.a !== null && segment.b !== null
 
   return (
     <div className="app">
@@ -262,7 +311,7 @@ function App() {
         onExport={handleExport}
         status={status}
       />
-      {mode === 'calibrate' && calibrationPoints !== null && (
+      {mode === 'calibrate' && (
         <form
           className="calibrate-form"
           onSubmit={event => {
@@ -289,11 +338,29 @@ function App() {
             <option value="mm">mm</option>
             <option value="cm">cm</option>
           </select>
-          <button type="submit">적용</button>
+          <button type="submit" disabled={!calibrateReady}>
+            적용
+          </button>
+          <button type="button" onClick={handleResetSegment}>
+            점 다시 찍기
+          </button>
           <button type="button" onClick={handleCancelMode}>
             취소
           </button>
+          <span className="calibrate-form-hint">{calibrateHint(segment)}</span>
         </form>
+      )}
+      {mode === 'measure' && (
+        <div className="calibrate-form">
+          <span className="calibrate-form-title">치수 재기</span>
+          <button type="button" onClick={handleResetSegment}>
+            점 다시 찍기
+          </button>
+          <button type="button" onClick={handleCancelMode}>
+            완료
+          </button>
+          <span className="calibrate-form-hint">{measureHint(segment)}</span>
+        </div>
       )}
       <div className="app-body">
         <FurniturePanel onAdd={handleAddItem} disabled={addDisabled} />
@@ -302,7 +369,8 @@ function App() {
             state={state}
             dispatch={dispatch}
             mode={mode}
-            onTwoPoints={handleTwoPoints}
+            segment={segment}
+            onSegmentChange={handleSegmentChange}
             onViewChange={handleViewChange}
             stageRef={stageRef}
           />

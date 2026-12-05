@@ -1,11 +1,11 @@
-import type { Item, Project } from '../model/types'
+import type { Calibration, Item, Project } from '../model/types'
 import { duplicateItem, rotateItem } from '../model/items'
 
 export type State = { project: Project; selectedId: string | null }
 
 export type Action =
   | { type: 'setFloorplan'; imageDataUrl: string; widthPx: number; heightPx: number }
-  | { type: 'setScale'; pxPerCm: number }
+  | { type: 'setScale'; pxPerCm: number; calibration: Calibration }
   | { type: 'addItem'; item: Item }
   | { type: 'moveItem'; id: string; xCm: number; yCm: number }
   | { type: 'rotateItem'; id: string }
@@ -31,6 +31,7 @@ export function projectReducer(state: State, action: Action): State {
             widthPx: action.widthPx,
             heightPx: action.heightPx,
             pxPerCm: null,
+            calibration: null,
           },
         },
       }
@@ -40,7 +41,11 @@ export function projectReducer(state: State, action: Action): State {
         ...state,
         project: {
           ...state.project,
-          floorplan: { ...state.project.floorplan, pxPerCm: action.pxPerCm },
+          floorplan: {
+            ...state.project.floorplan,
+            pxPerCm: action.pxPerCm,
+            calibration: action.calibration,
+          },
         },
       }
     case 'addItem':

@@ -12,11 +12,14 @@ export type Item = {
   rotation: Rotation
 }
 
+export type Calibration = { a: Point; b: Point; lengthCm: number }
+
 export type Floorplan = {
   imageDataUrl: string
   widthPx: number
   heightPx: number
   pxPerCm: number | null
+  calibration: Calibration | null
 }
 
 export type Project = {

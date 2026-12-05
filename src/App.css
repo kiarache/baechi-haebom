@@ -118,6 +118,23 @@
   font-weight: 600;
 }
 
+.calibrate-form-hint {
+  flex: 1 1 100%;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.calibrate-form button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.calibrate-form button:disabled:hover {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
 .calibrate-form input,
 .calibrate-form select {
   min-height: 44px;

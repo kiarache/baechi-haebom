@@ -15,25 +15,39 @@ import { cmToPx, pxToCm } from '../model/scale'
 import type { Point } from '../model/types'
 import type { Action, State } from '../state/projectReducer'
 
+// 두 점 모두 이미지 px 좌표다. 축척 맞추기·치수 재기에서 공통으로 쓴다.
+export type Segment = { a: Point | null; b: Point | null }
+
 export type PlanCanvasProps = {
   state: State
   dispatch: (a: Action) => void
   mode: 'edit' | 'calibrate' | 'measure'
-  onTwoPoints?: (a: Point, b: Point) => void
+  segment: Segment
+  onSegmentChange: (segment: Segment) => void
   stageRef: React.RefObject<Konva.Stage | null>
   onViewChange?: (view: number) => void
 }
 
 const EMPTY_MESSAGE = '평면도 이미지나 PDF를 올려 주세요.'
 const SCALE_HINT = '먼저 축척을 맞춰 주세요'
-const MARKER_RADIUS = 6
-const MARKER_STROKE_WIDTH = 2
+// 화면 기준 크기(px)를 view로 나누어 캔버스 좌표계에 맞춘다.
+const HANDLE_RADIUS = 8
+const HANDLE_STROKE_WIDTH = 2
+// 손가락 터치 영역이 화면 기준 지름 44px가 되도록 하는 히트 스트로크.
+// (반지름 8 + 28/2 = 22px 반지름 → 44px 지름)
+const HANDLE_HIT_STROKE = 28
+const HANDLE_LABEL_FONT_SIZE = 10
+const SEGMENT_LINE_WIDTH = 2
+const COLOR_A = '#dc2626'
+const COLOR_B = '#2563eb'
+const COLOR_SEGMENT = '#475569'
 
 export function PlanCanvas({
   state,
   dispatch,
   mode,
-  onTwoPoints,
+  segment,
+  onSegmentChange,
   stageRef,
   onViewChange,
 }: PlanCanvasProps) {
@@ -42,16 +56,7 @@ export function PlanCanvas({
   const [loadedImage, setLoadedImage] = useState<{ dataUrl: string; image: HTMLImageElement } | null>(
     null,
   )
-  // 두 점 찍기 진행 상태. 어느 모드에서 찍은 점인지 함께 저장해, 모드가 바뀐
-  // 첫 렌더부터 파생 값이 비어 보이게 한다(아래 effect가 상태도 정리한다).
-  const [picked, setPicked] = useState<{
-    mode: 'edit' | 'calibrate' | 'measure'
-    first: Point | null
-    segment: { a: Point; b: Point } | null
-  }>({ mode, first: null, segment: null })
   const picking = mode === 'calibrate' || mode === 'measure'
-  const firstPoint = picked.mode === mode ? picked.first : null
-  const lastSegment = picked.mode === mode ? picked.segment : null
   const floorplan = state.project.floorplan
   const imageDataUrl = floorplan?.imageDataUrl ?? null
   const pxPerCm = floorplan?.pxPerCm ?? null
@@ -101,31 +106,22 @@ export function PlanCanvas({
     onViewChange?.(view)
   }, [view, onViewChange])
 
-  // 모드가 바뀌면(적용·취소·측정 완료 포함) 찍던 점과 완성된 선분을 지운다.
-  useEffect(() => {
-    // oxlint-disable-next-line react-hooks/set-state-in-effect -- 모드 prop 변화에 내부 점 상태를 맞춘다.
-    setPicked(previous =>
-      previous.mode === mode && previous.first === null && previous.segment === null
-        ? previous
-        : { mode, first: null, segment: null },
-    )
-  }, [mode])
-
   // pointerclick 하나만 쓴다: click+tap을 같이 걸면 휴대폰에서 탭 한 번에 두 번 실행된다(Konva 문서).
   const handleStageClick = (event: Konva.KonvaEventObject<PointerEvent>) => {
     if (picking) {
       if (view <= 0) return
+      // 두 점이 모두 있으면 빈 곳 탭은 무시한다(실수로 점이 바뀌지 않게).
+      if (segment.a !== null && segment.b !== null) return
       const stage = stageRef.current ?? event.target.getStage()
       const pointer = stage?.getPointerPosition()
       if (pointer === null || pointer === undefined) return
       // Konva 포인터 좌표는 Stage scale이 적용되지 않은 화면 px이므로 이미지 px로 되돌린다.
       const point: Point = { x: pointer.x / view, y: pointer.y / view }
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
-      if (firstPoint === null) {
-        setPicked({ mode, first: point, segment: null })
+      if (segment.a === null) {
+        onSegmentChange({ a: point, b: null })
       } else {
-        setPicked({ mode, first: null, segment: { a: firstPoint, b: point } })
-        onTwoPoints?.(firstPoint, point)
+        onSegmentChange({ a: segment.a, b: point })
       }
       // 두 점 찍는 중에는 Stage 클릭으로 선택을 해제하지 않는다.
       return
@@ -139,6 +135,64 @@ export function PlanCanvas({
     if (mode !== 'edit') return
     dispatch({ type: 'select', id })
   }
+
+  // 핸들 좌표는 Stage scale이 적용된 좌표계 안의 값이라 node.x()가 곧 이미지 px다.
+  const moveHandle = (
+    endpoint: 'a' | 'b',
+    event: Konva.KonvaEventObject<DragEvent>,
+  ) => {
+    event.cancelBubble = true
+    const point = { x: event.target.x(), y: event.target.y() }
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
+    onSegmentChange(
+      endpoint === 'a' ? { a: point, b: segment.b } : { a: segment.a, b: point },
+    )
+  }
+
+  // 핸들 탭·드래그가 Stage pointerclick(새 점 찍기)로 이어지지 않게 막는다.
+  const stopBubble = (event: Konva.KonvaEventObject<Event>) => {
+    event.cancelBubble = true
+  }
+
+  const renderHandle = (endpoint: 'a' | 'b', point: Point, fill: string, label: string) => (
+    <Group
+      key={endpoint}
+      x={point.x}
+      y={point.y}
+      draggable
+      // dragBoundFunc의 pos는 Stage scale이 적용된 화면 px이므로 view를 곱해 평면도 범위로 자른다.
+      dragBoundFunc={pos => ({
+        x: Math.min(Math.max(pos.x, 0), (floorplan?.widthPx ?? 0) * view),
+        y: Math.min(Math.max(pos.y, 0), (floorplan?.heightPx ?? 0) * view),
+      })}
+      onDragStart={stopBubble}
+      onDragMove={event => moveHandle(endpoint, event)}
+      onDragEnd={stopBubble}
+      onPointerDown={stopBubble}
+      onPointerClick={stopBubble}
+    >
+      <Circle
+        radius={HANDLE_RADIUS / view}
+        fill={fill}
+        stroke="#ffffff"
+        strokeWidth={HANDLE_STROKE_WIDTH / view}
+        hitStrokeWidth={HANDLE_HIT_STROKE / view}
+      />
+      <Text
+        text={label}
+        fontSize={HANDLE_LABEL_FONT_SIZE / view}
+        fontStyle="bold"
+        fill="#ffffff"
+        width={(HANDLE_RADIUS * 2) / view}
+        height={(HANDLE_RADIUS * 2) / view}
+        offsetX={HANDLE_RADIUS / view}
+        offsetY={HANDLE_RADIUS / view}
+        align="center"
+        verticalAlign="middle"
+        listening={false}
+      />
+    </Group>
+  )
 
   return (
     <div ref={containerRef} className="plan-canvas">
@@ -214,51 +268,16 @@ export function PlanCanvas({
                     </Group>
                   )
                 })}
-              {picking && firstPoint !== null && (
-                <Circle
-                  x={firstPoint.x}
-                  y={firstPoint.y}
-                  radius={MARKER_RADIUS / view}
-                  strokeWidth={MARKER_STROKE_WIDTH / view}
-                  fill="rgba(220, 38, 38, 0.9)"
-                  stroke="#ffffff"
+              {picking && segment.a !== null && segment.b !== null && (
+                <Line
+                  points={[segment.a.x, segment.a.y, segment.b.x, segment.b.y]}
+                  stroke={COLOR_SEGMENT}
+                  strokeWidth={SEGMENT_LINE_WIDTH / view}
                   listening={false}
                 />
               )}
-              {picking && lastSegment !== null && (
-                <>
-                  <Line
-                    points={[
-                      lastSegment.a.x,
-                      lastSegment.a.y,
-                      lastSegment.b.x,
-                      lastSegment.b.y,
-                    ]}
-                    stroke="#dc2626"
-                    strokeWidth={MARKER_STROKE_WIDTH / view}
-                    dash={[8 / view, 6 / view]}
-                    listening={false}
-                  />
-                  <Circle
-                    x={lastSegment.a.x}
-                    y={lastSegment.a.y}
-                    radius={MARKER_RADIUS / view}
-                    strokeWidth={MARKER_STROKE_WIDTH / view}
-                    fill="rgba(220, 38, 38, 0.9)"
-                    stroke="#ffffff"
-                    listening={false}
-                  />
-                  <Circle
-                    x={lastSegment.b.x}
-                    y={lastSegment.b.y}
-                    radius={MARKER_RADIUS / view}
-                    strokeWidth={MARKER_STROKE_WIDTH / view}
-                    fill="rgba(220, 38, 38, 0.9)"
-                    stroke="#ffffff"
-                    listening={false}
-                  />
-                </>
-              )}
+              {picking && segment.a !== null && renderHandle('a', segment.a, COLOR_A, 'A')}
+              {picking && segment.b !== null && renderHandle('b', segment.b, COLOR_B, 'B')}
             </Layer>
           </Stage>
           {pxPerCm === null && <div className="plan-canvas-hint">{SCALE_HINT}</div>}

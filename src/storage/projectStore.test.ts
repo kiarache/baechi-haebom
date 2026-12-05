@@ -29,10 +29,29 @@ test('평면도 축척이 숫자가 아니면 null', () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
 })
 test('정상 평면도는 불러옴', () => {
-  const ok: Project = { ...p, floorplan: { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2 } }
+  const ok: Project = { ...p, floorplan: { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2, calibration: null } }
   saveProject(ok); expect(loadProject()).toEqual(ok)
 })
 test('평면도 폭이 0이면 null', () => {
   const fp = { imageDataUrl: 'data:x', widthPx: 0, heightPx: 600, pxPerCm: 2 }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
+})
+const calibration = { a: { x: 129.5, y: 840 }, b: { x: 408.5, y: 840 }, lengthCm: 370 }
+test('calibration 없는 구버전 데이터는 null로 보정해 불러옴', () => {
+  const fp = { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2 }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, floorplan: fp, items: [] }))
+  expect(loadProject()?.floorplan).toEqual({ ...fp, calibration: null })
+})
+test('정상 calibration은 왕복 저장됨', () => {
+  const ok: Project = { ...p, floorplan: { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 0.754, calibration } }
+  expect(saveProject(ok)).toEqual({ ok: true })
+  expect(loadProject()).toEqual(ok)
+})
+test('calibration lengthCm이 0이면 null', () => {
+  const fp = { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2, calibration: { ...calibration, lengthCm: 0 } }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
+})
+test('calibration 좌표가 유한수가 아니면 null', () => {
+  const fp = { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2, calibration: { ...calibration, a: { x: 'x', y: 0 } } }
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
 })

@@ -14,6 +14,21 @@ function isRotation(value: unknown): value is Rotation {
   return value === 0 || value === 90 || value === 180 || value === 270
 }
 
+function isPoint(value: unknown): boolean {
+  return isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
+}
+
+// 저장된 축척 기준선: 두 점 좌표와 유한한 양수 길이(cm)가 모두 맞아야 한다.
+function isCalibration(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isPoint(value.a) &&
+    isPoint(value.b) &&
+    isFiniteNumber(value.lengthCm) &&
+    value.lengthCm > 0
+  )
+}
+
 function isItem(value: unknown): boolean {
   if (!isRecord(value)) return false
   return (
@@ -39,8 +54,20 @@ function isProject(value: unknown): value is Project {
     if (!(isFiniteNumber(widthPx) && widthPx > 0 && isFiniteNumber(heightPx) && heightPx > 0)) return false
     const scale = value.floorplan.pxPerCm
     if (scale !== null && !(isFiniteNumber(scale) && scale > 0)) return false
+    // calibration이 아예 없는 데이터는 이 필드가 생기기 전의 구버전 저장본이다.
+    const calibration = value.floorplan.calibration
+    if (calibration !== undefined && calibration !== null && !isCalibration(calibration)) return false
   }
   return value.items.every(isItem)
+}
+
+// 구버전 저장본의 빠진 calibration을 null로 채워 현재 스키마에 맞춘다.
+function normalizeProject(project: Project): Project {
+  if (project.floorplan === null) return project
+  return {
+    ...project,
+    floorplan: { ...project.floorplan, calibration: project.floorplan.calibration ?? null },
+  }
 }
 
 function isQuotaExceeded(error: unknown): boolean {
@@ -67,7 +94,7 @@ export function loadProject(): Project | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
-    return isProject(parsed) ? parsed : null
+    return isProject(parsed) ? normalizeProject(parsed) : null
   } catch {
     return null
   }
