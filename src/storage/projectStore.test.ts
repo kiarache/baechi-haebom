@@ -1,0 +1,26 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { Project } from '../model/types'
+import { STORAGE_KEY, loadProject, saveProject } from './projectStore'
+
+beforeEach(() => localStorage.clear())
+const p: Project = { version: 1, floorplan: null, items: [] }
+test('저장 후 불러오기', () => { expect(saveProject(p)).toEqual({ ok: true }); expect(loadProject()).toEqual(p) })
+test('비어 있으면 null', () => { expect(loadProject()).toBeNull() })
+test('깨진 JSON은 null', () => { localStorage.setItem(STORAGE_KEY, '{oops'); expect(loadProject()).toBeNull() })
+test('버전 다르면 null', () => { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, version: 2 })); expect(loadProject()).toBeNull() })
+test('items가 배열이 아니면 null', () => { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, items: 'x' })); expect(loadProject()).toBeNull() })
+test('가구 요소가 깨졌으면 null', () => { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, items: [{}] })); expect(loadProject()).toBeNull() })
+test('회전값이 45면 null', () => {
+  const bad = { id: 'a', name: 'x', wCm: 10, dCm: 10, xCm: 0, yCm: 0, rotation: 45 }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, items: [bad] })); expect(loadProject()).toBeNull()
+})
+test('용량 초과는 quota', () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  expect(saveProject(p)).toEqual({ ok: false, reason: 'quota' })
+  vi.restoreAllMocks()
+})
+test('기타 예외는 unavailable', () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+  expect(saveProject(p)).toEqual({ ok: false, reason: 'unavailable' })
+  vi.restoreAllMocks()
+})

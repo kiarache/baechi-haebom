@@ -1,0 +1,70 @@
+import type { Project, Rotation } from '../model/types'
+
+export const STORAGE_KEY = 'baechi-haebom:project:v1'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isRotation(value: unknown): value is Rotation {
+  return value === 0 || value === 90 || value === 180 || value === 270
+}
+
+function isItem(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return (
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isFiniteNumber(value.wCm) &&
+    isFiniteNumber(value.dCm) &&
+    isFiniteNumber(value.xCm) &&
+    isFiniteNumber(value.yCm) &&
+    isRotation(value.rotation)
+  )
+}
+
+// 저장된 값이 현재 스키마(version 1)와 맞는지 검사한다. 하나라도 어긋나면 null로 취급한다.
+function isProject(value: unknown): value is Project {
+  if (!isRecord(value)) return false
+  if (value.version !== 1) return false
+  if (!Array.isArray(value.items)) return false
+  if (value.floorplan !== null) {
+    if (!isRecord(value.floorplan)) return false
+    if (typeof value.floorplan.imageDataUrl !== 'string') return false
+  }
+  return value.items.every(isItem)
+}
+
+function isQuotaExceeded(error: unknown): boolean {
+  return (
+    typeof DOMException !== 'undefined' &&
+    error instanceof DOMException &&
+    error.name === 'QuotaExceededError'
+  )
+}
+
+export function saveProject(
+  p: Project,
+): { ok: true } | { ok: false; reason: 'quota' | 'unavailable' } {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(p))
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: isQuotaExceeded(error) ? 'quota' : 'unavailable' }
+  }
+}
+
+export function loadProject(): Project | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw === null) return null
+    const parsed: unknown = JSON.parse(raw)
+    return isProject(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
