@@ -22,7 +22,12 @@
 }
 
 html,
-body,
+body {
+  min-height: 100%;
+  /* standalone 모드에서 당겨서 새로고침·화면 바운스를 막는다. */
+  overscroll-behavior-y: none;
+}
+
 #root {
   min-height: 100%;
 }

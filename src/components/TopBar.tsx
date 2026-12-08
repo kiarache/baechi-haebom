@@ -12,6 +12,8 @@ export type TopBarProps = {
   status: string
   magnet: boolean
   onMagnetChange: (on: boolean) => void
+  canInstall?: boolean
+  onInstall?: () => void
 }
 
 export function TopBar({
@@ -26,6 +28,8 @@ export function TopBar({
   status,
   magnet,
   onMagnetChange,
+  canInstall = false,
+  onInstall,
 }: TopBarProps) {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -72,6 +76,11 @@ export function TopBar({
       <button type="button" onClick={onExport}>
         PNG 내보내기
       </button>
+      {canInstall && onInstall !== undefined && (
+        <button type="button" onClick={onInstall}>
+          앱 설치
+        </button>
+      )}
       <span className="top-bar-export-hint">
         iPhone에서 이미지가 새 탭으로 열리면 길게 눌러 저장하세요.
       </span>

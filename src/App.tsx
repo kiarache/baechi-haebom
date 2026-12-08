@@ -5,6 +5,7 @@ import { FurniturePanel } from './components/FurniturePanel'
 import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
 import type { Segment } from './components/PlanCanvas'
+import { PwaBanner } from './components/PwaBanner'
 import { TopBar } from './components/TopBar'
 import { imageFileToDataUrl, dataUrlToGray } from './floorplan/loadImage'
 import { proposeScale } from './floorplan/autoScale'
@@ -13,6 +14,8 @@ import { readDimensionNumbers } from './floorplan/ocr'
 import { createItem } from './model/items'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
+import { usePwaInstall } from './pwa/usePwaInstall'
+import { usePwaUpdate } from './pwa/usePwaUpdate'
 import { initialState, projectReducer } from './state/projectReducer'
 import { loadProject, saveProject } from './storage/projectStore'
 
@@ -29,6 +32,9 @@ const MEASURE_HINT_ONE = '반대쪽 끝을 누르세요.'
 const MEASURE_HINT_TWO = '점을 끌어서 위치를 맞추세요.'
 const AUTO_SCALE_BUSY = '도면 숫자를 읽는 중… (처음 한 번 약 8MB를 내려받습니다)'
 const AUTO_SCALE_FAILED = '자동으로 찾지 못했습니다. 두 점을 직접 찍어 주세요.'
+const AUTO_SCALE_OFFLINE =
+  '오프라인 상태에서는 자동 축척을 사용할 수 없습니다. 두 점을 직접 찍어 주세요.'
+const INSTALL_SUCCESS = '앱을 설치했습니다.'
 const SAME_POINTS_ERROR = '두 점이 같습니다. 다른 두 점을 눌러 주세요.'
 const SAVE_QUOTA_ERROR = '저장 공간이 부족합니다. 더 작은 평면도 이미지를 사용해 주세요.'
 const SAVE_UNAVAILABLE_ERROR = '이 브라우저에서는 저장할 수 없습니다.'
@@ -107,6 +113,13 @@ function App() {
   const [autoScaleBusy, setAutoScaleBusy] = useState(false)
   // 진행 중인 자동 축척 결과를 무시하기 위한 시퀀스. 취소·새 업로드·모드 이탈에서 올린다.
   const autoScaleSeqRef = useRef(0)
+  const handleInstalled = useCallback(() => setStatus(INSTALL_SUCCESS), [])
+  const pwaInstall = usePwaInstall({ onInstalled: handleInstalled })
+  const pwaUpdate = usePwaUpdate()
+  const { promptInstall } = pwaInstall
+  const handleInstall = useCallback(() => {
+    void promptInstall()
+  }, [promptInstall])
   const stageRef = useRef<Konva.Stage | null>(null)
   // PNG 내보내기의 pixelRatio = 1 / view. 리렌더 없이 최신 배율만 참조한다.
   const viewRef = useRef(1)
@@ -249,6 +262,11 @@ function App() {
   // 자동 적용은 하지 않고, 사용자가 점 위치를 확인한 뒤 적용을 누른다.
   const handleAutoScale = useCallback(async () => {
     if (floorplan === null) return
+    // OCR 엔진은 CDN에서 내려받으므로 오프라인에서는 시도조차 하지 않는다.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus(AUTO_SCALE_OFFLINE)
+      return
+    }
     const seq = ++autoScaleSeqRef.current
     setAutoScaleBusy(true)
     setStatus(AUTO_SCALE_BUSY)
@@ -269,7 +287,11 @@ function App() {
       setStatus(autoScaleMessage(proposal))
     } catch {
       if (seq !== autoScaleSeqRef.current) return
-      setStatus(AUTO_SCALE_FAILED)
+      setStatus(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? AUTO_SCALE_OFFLINE
+          : AUTO_SCALE_FAILED,
+      )
     } finally {
       if (seq === autoScaleSeqRef.current) setAutoScaleBusy(false)
     }
@@ -371,6 +393,15 @@ function App() {
         status={status}
         magnet={magnet}
         onMagnetChange={setMagnet}
+        canInstall={pwaInstall.canPromptInstall}
+        onInstall={handleInstall}
+      />
+      <PwaBanner
+        needRefresh={pwaUpdate.needRefresh}
+        onApplyUpdate={() => void pwaUpdate.applyUpdate()}
+        onDismissUpdate={pwaUpdate.dismissUpdate}
+        showIosGuide={pwaInstall.showIosGuide}
+        onDismissIosGuide={pwaInstall.dismissIosGuide}
       />
       {mode === 'calibrate' && (
         <form
