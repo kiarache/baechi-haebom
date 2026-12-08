@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Item, Project } from '../model/types'
+import { createDoorItem } from '../model/items'
 import { STORAGE_KEY, loadProject, saveProject } from './projectStore'
 
 beforeEach(() => localStorage.clear())
@@ -131,5 +132,29 @@ test.each([
   ['layouts 없이 activeLayoutId만 존재', { activeLayoutId: 'layout-1' }],
 ])('손상된 배치안(%s)은 null', (_label, override) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, ...override }))
+  expect(loadProject()).toBeNull()
+})
+
+test('가구 여유 공간과 문 속성은 왕복 저장된다', () => {
+  const furniture: Item = { ...validItem, clearanceCm: 60 }
+  const door = createDoorItem(
+    { name: '방문 열림', wCm: 80, hinge: 'right' },
+    { xCm: 10, yCm: 20 },
+  )
+  const project: Project = { ...p, items: [furniture, door] }
+  expect(saveProject(project)).toEqual({ ok: true })
+  expect(loadProject()).toEqual(project)
+})
+
+test.each([
+  ['여유 공간 음수', { clearanceCm: -1 }],
+  ['여유 공간 초과', { clearanceCm: 201 }],
+  ['잘못된 kind', { kind: 'window' }],
+  ['잘못된 hinge', { hinge: 'center' }],
+])('손상된 가구 속성(%s)은 null', (_label, override) => {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ ...p, items: [{ ...validItem, ...override }] }),
+  )
   expect(loadProject()).toBeNull()
 })

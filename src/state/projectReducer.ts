@@ -1,5 +1,5 @@
 import type { Calibration, Item, Project } from '../model/types'
-import { duplicateItem, newId, rotateItem, updateItem } from '../model/items'
+import { duplicateItem, flipDoorHinge, newId, rotateItem, updateItem } from '../model/items'
 import type { ItemUpdatePatch } from '../model/items'
 import {
   MAX_LAYOUTS,
@@ -28,6 +28,7 @@ export type Action =
   | { type: 'duplicateItem'; id: string }
   | { type: 'deleteItem'; id: string }
   | { type: 'updateItem'; id: string; patch: ItemUpdatePatch }
+  | { type: 'flipDoorHinge'; id: string }
   | { type: 'addLayout' }
   | { type: 'duplicateLayout' }
   | { type: 'switchLayout'; id: string }
@@ -153,6 +154,16 @@ export function projectReducer(state: State, action: Action): State {
     }
     case 'updateItem':
       return updateItemById(state, action.id, action.patch)
+    case 'flipDoorHinge': {
+      const current = state.project.items.find(item => item.id === action.id)
+      if (current === undefined) return state
+      const flipped = flipDoorHinge(current)
+      if (flipped === current) return state
+      const items = state.project.items.map(item =>
+        item.id === action.id ? flipped : item,
+      )
+      return commit(state, withItems(state.project, items), state.selectedId)
+    }
     case 'addLayout': {
       const { layouts } = getProjectLayouts(state.project)
       if (layouts.length >= MAX_LAYOUTS) return state

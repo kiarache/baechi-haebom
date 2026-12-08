@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Project } from '../model/types'
-import { createItem } from '../model/items'
+import { createDoorItem, createItem } from '../model/items'
 import { MAX_LAYOUTS, getProjectLayouts } from '../model/layouts'
 import { MAX_HISTORY, initialState, projectReducer } from './projectReducer'
 import type { State } from './projectReducer'
@@ -354,4 +354,21 @@ test('undo/redo 후 selectedId는 items에 없으면 null, 있으면 유지된�
   s = projectReducer(s, { type: 'redo' })
   expect(s.project.items).toHaveLength(1)
   expect(s.selectedId).toBeNull()
+})
+
+test('flipDoorHinge는 문을 반전하고 Undo로 복구한다', () => {
+  const door = createDoorItem({ name: '방문 열림', wCm: 80 }, { xCm: 0, yCm: 0 })
+  let s = projectReducer(withPlan, { type: 'addItem', item: door })
+  s = projectReducer(s, { type: 'flipDoorHinge', id: door.id })
+  expect(s.project.items[0].hinge).toBe('right')
+  expect(s.past).toHaveLength(2)
+
+  s = projectReducer(s, { type: 'undo' })
+  expect(s.project.items[0].hinge).toBe('left')
+})
+
+test('flipDoorHinge는 일반 가구·없는 id면 상태 참조를 유지한다', () => {
+  const { item, state } = withItem()
+  expect(projectReducer(state, { type: 'flipDoorHinge', id: item.id })).toBe(state)
+  expect(projectReducer(state, { type: 'flipDoorHinge', id: 'nope' })).toBe(state)
 })

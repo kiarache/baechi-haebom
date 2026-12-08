@@ -1,5 +1,10 @@
 import type { LayoutVariant, Project, Rotation } from '../model/types'
 import { isItemColor } from '../model/colors'
+import {
+  isDoorHinge,
+  isItemKind,
+  isValidClearance,
+} from '../model/items'
 import { MAX_LAYOUTS } from '../model/layouts'
 
 export const STORAGE_KEY = 'baechi-haebom:project:v1'
@@ -34,8 +39,16 @@ function isCalibration(value: unknown): boolean {
 function isItem(value: unknown): boolean {
   if (!isRecord(value)) return false
   const colorValid = value.color === undefined || isItemColor(value.color)
+  const kindValid = value.kind === undefined || isItemKind(value.kind)
+  const clearanceValid =
+    value.clearanceCm === undefined ||
+    (isFiniteNumber(value.clearanceCm) && isValidClearance(value.clearanceCm))
+  const hingeValid = value.hinge === undefined || isDoorHinge(value.hinge)
   return (
     colorValid &&
+    kindValid &&
+    clearanceValid &&
+    hingeValid &&
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     isFiniteNumber(value.wCm) &&

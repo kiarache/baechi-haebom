@@ -4,6 +4,10 @@ export type Rotation = 0 | 90 | 180 | 270
 
 export type ItemColor = 'purple' | 'blue' | 'green' | 'orange' | 'pink' | 'gray'
 
+export type ItemKind = 'furniture' | 'door'
+
+export type DoorHinge = 'left' | 'right'
+
 export type Item = {
   id: string
   name: string
@@ -13,6 +17,9 @@ export type Item = {
   yCm: number
   rotation: Rotation
   color?: ItemColor
+  kind?: ItemKind
+  clearanceCm?: number
+  hinge?: DoorHinge
 }
 
 export type Calibration = { a: Point; b: Point; lengthCm: number }
