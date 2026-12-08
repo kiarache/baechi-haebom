@@ -108,7 +108,7 @@ function App() {
   // 저장된 프로젝트가 있으면 그 상태로 시작한다(없으면 빈 프로젝트).
   const [state, dispatch] = useReducer(projectReducer, initialState, () => {
     const saved = loadProject()
-    return saved === null ? initialState : { project: saved, selectedId: null }
+    return saved === null ? initialState : { ...initialState, project: saved, selectedId: null }
   })
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState('')
