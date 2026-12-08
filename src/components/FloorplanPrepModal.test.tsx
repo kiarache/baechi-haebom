@@ -196,6 +196,29 @@ describe('FloorplanPrepModal PDF 페이지 선택', () => {
 })
 
 describe('FloorplanPrepModal 편집', () => {
+  test('자르기 영역과 8개 핸들에 접근성 라벨이 있다', async () => {
+    const image = makeImage()
+    mount(<FloorplanPrepModal {...modalProps({ kind: 'image', image })} />)
+    await flushAsyncWork()
+
+    const cropBox = container.querySelector('.crop-box')
+    expect(cropBox?.getAttribute('aria-label')).toBe('자르기 영역 이동')
+
+    const handles = Array.from(container.querySelectorAll('.crop-handle'))
+    expect(handles).toHaveLength(8)
+    const labelsByClass = Object.fromEntries(
+      handles.map(handle => [handle.className, handle.getAttribute('aria-label')]),
+    )
+    expect(labelsByClass['crop-handle crop-handle-nw']).toBe('왼쪽 위 모서리 조절')
+    expect(labelsByClass['crop-handle crop-handle-n']).toBe('위쪽 변 조절')
+    expect(labelsByClass['crop-handle crop-handle-ne']).toBe('오른쪽 위 모서리 조절')
+    expect(labelsByClass['crop-handle crop-handle-e']).toBe('오른쪽 변 조절')
+    expect(labelsByClass['crop-handle crop-handle-se']).toBe('오른쪽 아래 모서리 조절')
+    expect(labelsByClass['crop-handle crop-handle-s']).toBe('아래쪽 변 조절')
+    expect(labelsByClass['crop-handle crop-handle-sw']).toBe('왼쪽 아래 모서리 조절')
+    expect(labelsByClass['crop-handle crop-handle-w']).toBe('왼쪽 변 조절')
+  })
+
   test('이미지는 페이지 선택 없이 편집 단계로 열리고 회전·적용·취소·Esc가 동작한다', async () => {
     const image = makeImage()
     const props = modalProps({ kind: 'image', image })

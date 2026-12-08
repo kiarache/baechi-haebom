@@ -41,6 +41,18 @@ type DragState = {
 
 type HandlePlacement = { handle: CropHandle; left: string; top: string }
 
+const HANDLE_LABELS: Record<CropHandle, string> = {
+  move: '자르기 영역 이동',
+  nw: '왼쪽 위 모서리 조절',
+  n: '위쪽 변 조절',
+  ne: '오른쪽 위 모서리 조절',
+  e: '오른쪽 변 조절',
+  se: '오른쪽 아래 모서리 조절',
+  s: '아래쪽 변 조절',
+  sw: '왼쪽 아래 모서리 조절',
+  w: '왼쪽 변 조절',
+}
+
 const HANDLES: HandlePlacement[] = [
   { handle: 'nw', left: '0%', top: '0%' },
   { handle: 'n', left: '50%', top: '0%' },
@@ -157,74 +169,84 @@ export function CropEditor({
 
   return (
     <div className="crop-editor">
-      <div ref={viewportRef} className="crop-viewport">
-        <div
-          ref={stageRef}
-          className="crop-stage"
-          style={
-            stageSize === null
-              ? { aspectRatio: `${rotated.w} / ${rotated.h}` }
-              : { width: `${stageSize.w}px`, height: `${stageSize.h}px` }
-          }
-        >
-          <canvas ref={canvasRef} className="crop-preview" aria-label="도면 미리보기" />
-          <div className="crop-overlay">
-            <div
-              className="crop-mask crop-mask-top"
-              style={{ ...maskStyle, left: 0, top: 0, width: '100%', height: `${crop.y * 100}%` }}
-            />
-            <div
-              className="crop-mask crop-mask-bottom"
-              style={{
-                ...maskStyle,
-                left: 0,
-                top: `${cropBottom * 100}%`,
-                width: '100%',
-                height: `${(1 - cropBottom) * 100}%`,
-              }}
-            />
-            <div
-              className="crop-mask crop-mask-left"
-              style={{
-                ...maskStyle,
-                left: 0,
-                top: `${crop.y * 100}%`,
-                width: `${crop.x * 100}%`,
-                height: `${crop.h * 100}%`,
-              }}
-            />
-            <div
-              className="crop-mask crop-mask-right"
-              style={{
-                ...maskStyle,
-                left: `${cropRight * 100}%`,
-                top: `${crop.y * 100}%`,
-                width: `${(1 - cropRight) * 100}%`,
-                height: `${crop.h * 100}%`,
-              }}
-            />
-            <div
-              className="crop-box"
-              style={{
-                left: `${crop.x * 100}%`,
-                top: `${crop.y * 100}%`,
-                width: `${crop.w * 100}%`,
-                height: `${crop.h * 100}%`,
-              }}
-              {...pointerHandlers('move')}
-            >
-              <span className="crop-guide crop-guide-v" style={{ left: '33.333%' }} />
-              <span className="crop-guide crop-guide-v" style={{ left: '66.666%' }} />
-              <span className="crop-guide crop-guide-h" style={{ top: '33.333%' }} />
-              <span className="crop-guide crop-guide-h" style={{ top: '66.666%' }} />
-              {HANDLES.map(({ handle, left, top }) => (
-                <span
-                  key={handle}
-                  className={`crop-handle crop-handle-${handle}`}
-                  style={{ left, top }}
-                  {...pointerHandlers(handle)}
-                />
-              ))}
+      <div className="crop-viewport">
+        <div ref={viewportRef} className="crop-viewport-inner">
+          <div
+            ref={stageRef}
+            className="crop-stage"
+            style={
+              stageSize === null
+                ? { aspectRatio: `${rotated.w} / ${rotated.h}` }
+                : { width: `${stageSize.w}px`, height: `${stageSize.h}px` }
+            }
+          >
+            <canvas ref={canvasRef} className="crop-preview" aria-label="도면 미리보기" />
+            <div className="crop-overlay">
+              <div
+                className="crop-mask crop-mask-top"
+                style={{
+                  ...maskStyle,
+                  left: 0,
+                  top: 0,
+                  width: '100%',
+                  height: `${crop.y * 100}%`,
+                }}
+              />
+              <div
+                className="crop-mask crop-mask-bottom"
+                style={{
+                  ...maskStyle,
+                  left: 0,
+                  top: `${cropBottom * 100}%`,
+                  width: '100%',
+                  height: `${(1 - cropBottom) * 100}%`,
+                }}
+              />
+              <div
+                className="crop-mask crop-mask-left"
+                style={{
+                  ...maskStyle,
+                  left: 0,
+                  top: `${crop.y * 100}%`,
+                  width: `${crop.x * 100}%`,
+                  height: `${crop.h * 100}%`,
+                }}
+              />
+              <div
+                className="crop-mask crop-mask-right"
+                style={{
+                  ...maskStyle,
+                  left: `${cropRight * 100}%`,
+                  top: `${crop.y * 100}%`,
+                  width: `${(1 - cropRight) * 100}%`,
+                  height: `${crop.h * 100}%`,
+                }}
+              />
+              <div
+                className="crop-box"
+                aria-label={HANDLE_LABELS.move}
+                style={{
+                  left: `${crop.x * 100}%`,
+                  top: `${crop.y * 100}%`,
+                  width: `${crop.w * 100}%`,
+                  height: `${crop.h * 100}%`,
+                }}
+                {...pointerHandlers('move')}
+              >
+                <span className="crop-guide crop-guide-v" style={{ left: '33.333%' }} />
+                <span className="crop-guide crop-guide-v" style={{ left: '66.666%' }} />
+                <span className="crop-guide crop-guide-h" style={{ top: '33.333%' }} />
+                <span className="crop-guide crop-guide-h" style={{ top: '66.666%' }} />
+                {HANDLES.map(({ handle, left, top }) => (
+                  <span
+                    key={handle}
+                    className={`crop-handle crop-handle-${handle}`}
+                    aria-label={HANDLE_LABELS[handle]}
+                    style={{ left, top }}
+                    {...pointerHandlers(handle)}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>
