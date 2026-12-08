@@ -14,6 +14,10 @@ export type TopBarProps = {
   onMagnetChange: (on: boolean) => void
   canInstall?: boolean
   onInstall?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
+  onUndo?: () => void
+  onRedo?: () => void
 }
 
 export function TopBar({
@@ -30,6 +34,10 @@ export function TopBar({
   onMagnetChange,
   canInstall = false,
   onInstall,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
 }: TopBarProps) {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -41,6 +49,16 @@ export function TopBar({
   return (
     <header className="top-bar">
       <h1 className="top-bar-title">배치해봄</h1>
+      {onUndo !== undefined && (
+        <button type="button" onClick={onUndo} disabled={!canUndo}>
+          실행 취소
+        </button>
+      )}
+      {onRedo !== undefined && (
+        <button type="button" onClick={onRedo} disabled={!canRedo}>
+          다시 실행
+        </button>
+      )}
       <label className="top-bar-upload">
         <span>평면도 올리기</span>
         <input

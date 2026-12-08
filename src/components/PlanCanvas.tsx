@@ -13,6 +13,7 @@ import {
 } from 'react-konva'
 import { cmToPx, pxToCm } from '../model/scale'
 import type { Point } from '../model/types'
+import { getItemColorStyle } from '../model/colors'
 import type { Gray } from '../floorplan/ticks'
 import { snapToTick, toGray } from '../floorplan/ticks'
 import type { Action, State } from '../state/projectReducer'
@@ -308,6 +309,7 @@ export function PlanCanvas({
                   const wPx = cmToPx(item.wCm, pxPerCm)
                   const dPx = cmToPx(item.dCm, pxPerCm)
                   const selected = state.selectedId === item.id
+                  const palette = getItemColorStyle(item.color)
                   const fontSize = Math.max(8, Math.min(16 / view, Math.min(wPx, dPx) / 3))
                   return (
                     <Group
@@ -336,8 +338,8 @@ export function PlanCanvas({
                         height={dPx}
                         offsetX={wPx / 2}
                         offsetY={dPx / 2}
-                        fill={selected ? 'rgba(124, 58, 237, 0.34)' : 'rgba(124, 58, 237, 0.16)'}
-                        stroke={selected ? '#4c1d95' : '#7c3aed'}
+                        fill={selected ? palette.selectedFill : palette.fill}
+                        stroke={selected ? palette.selectedStroke : palette.stroke}
                         strokeWidth={selected ? 3 : 1.5}
                       />
                       <Text
