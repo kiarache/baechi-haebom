@@ -1,9 +1,18 @@
 import type { Gray } from './ticks'
 import { toGray } from './ticks'
+import {
+  classifyFloorplanFile,
+  UNSUPPORTED_FILE_MESSAGE,
+} from './fileInput'
 
 export const MAX_SIDE_PX = 2000
 
-const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+export type LoadedImage = {
+  source: HTMLImageElement
+  widthPx: number
+  heightPx: number
+  cleanup: () => void
+}
 
 // 비율을 유지하면서 긴 변을 max 이하로 줄인다. 확대는 하지 않고 픽셀은 정수로 반올림한다.
 export function fitWithin(w: number, h: number, max: number): { w: number; h: number } {
@@ -49,21 +58,41 @@ export async function dataUrlToGray(
   return toGray(context.getImageData(0, 0, widthPx, heightPx))
 }
 
+// 편집(회전·자르기) 전 원본 해상도의 이미지를 연다. cleanup은 ObjectURL을 한 번만 해제한다.
+export async function loadImageFile(file: File): Promise<LoadedImage> {
+  if (classifyFloorplanFile(file) !== 'image') throw new Error(UNSUPPORTED_FILE_MESSAGE)
+
+  const objectUrl = URL.createObjectURL(file)
+  let revoked = false
+  const cleanup = () => {
+    if (revoked) return
+    revoked = true
+    URL.revokeObjectURL(objectUrl)
+  }
+
+  const img = new Image()
+  img.src = objectUrl
+  try {
+    await img.decode()
+  } catch {
+    cleanup()
+    throw new Error('이미지를 열 수 없습니다.')
+  }
+  return {
+    source: img,
+    widthPx: img.naturalWidth,
+    heightPx: img.naturalHeight,
+    cleanup,
+  }
+}
+
 export async function imageFileToDataUrl(
   file: File,
 ): Promise<{ dataUrl: string; widthPx: number; heightPx: number }> {
-  if (!ALLOWED_TYPES.includes(file.type)) throw new Error('지원하지 않는 파일 형식입니다.')
-  const objectUrl = URL.createObjectURL(file)
+  const loaded = await loadImageFile(file)
   try {
-    const img = new Image()
-    img.src = objectUrl
-    try {
-      await img.decode()
-    } catch {
-      throw new Error('이미지를 열 수 없습니다.')
-    }
-    return canvasToFloorplan(img, img.naturalWidth, img.naturalHeight)
+    return canvasToFloorplan(loaded.source, loaded.widthPx, loaded.heightPx)
   } finally {
-    URL.revokeObjectURL(objectUrl)
+    loaded.cleanup()
   }
 }
