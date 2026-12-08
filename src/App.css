@@ -130,6 +130,62 @@
   overflow-wrap: anywhere;
 }
 
+.pwa-banner {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px calc(16px + env(safe-area-inset-right)) 8px
+    calc(16px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pwa-banner-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pwa-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.pwa-banner button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pwa-banner button:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.pwa-banner button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .calibrate-form {
   position: relative;
   z-index: 4;
@@ -602,6 +658,11 @@
     width: 100%;
     margin-left: 0;
     text-align: left;
+  }
+
+  .pwa-banner {
+    padding: 8px calc(12px + env(safe-area-inset-right)) 8px
+      calc(12px + env(safe-area-inset-left));
   }
 
   .calibrate-form {
