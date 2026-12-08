@@ -157,4 +157,67 @@ describe('ItemToolbar 편집', () => {
     expect(onUpdate).not.toHaveBeenCalled()
     expect(container.querySelector('input[aria-label="가구 이름"]')).toBeNull()
   })
+
+  test('여유 공간 60cm 프리셋을 적용하면 clearanceCm을 함께 전달한다', () => {
+    const onUpdate = vi.fn()
+    render(<ItemToolbar {...props({ onUpdate })} />)
+    click(findButton('수정'))
+    click(findButton('60cm'))
+    click(findButton('적용'))
+
+    expect(onUpdate).toHaveBeenCalledWith({
+      name: '책상',
+      wCm: 120,
+      dCm: 60,
+      color: 'purple',
+      clearanceCm: 60,
+    })
+  })
+
+  test('여유 공간이 201이면 오류를 표시하고 onUpdate를 호출하지 않는다', () => {
+    const onUpdate = vi.fn()
+    render(<ItemToolbar {...props({ onUpdate })} />)
+    click(findButton('수정'))
+    setInput(inputByLabel('앞쪽 여유cm'), '201')
+    click(findButton('적용'))
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      '여유 공간은 0~200cm 사이로 입력해 주세요.',
+    )
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  test('여유 공간이 있는 가구는 상단 행에 여유 치수를 표시한다', () => {
+    render(<ItemToolbar {...props({ item: { ...item, clearanceCm: 60 } })} />)
+    expect(container.textContent).toContain('여유 +60cm')
+  })
+
+  test('문은 문 폭·경첩을 표시하고 반전 버튼과 문 폭 수정 폼을 제공한다', () => {
+    const door: Item = {
+      ...item,
+      name: '방문 열림',
+      wCm: 80,
+      dCm: 80,
+      color: 'gray',
+      kind: 'door',
+      hinge: 'left',
+    }
+    const onFlipHinge = vi.fn()
+    const onUpdate = vi.fn()
+    render(<ItemToolbar {...props({ item: door, onFlipHinge, onUpdate })} />)
+
+    expect(container.textContent).toContain('문 폭 80cm (좌경첩)')
+    click(findButton('좌/우 반전'))
+    expect(onFlipHinge).toHaveBeenCalledTimes(1)
+
+    click(findButton('수정'))
+    expect(inputByLabel('문 폭cm').value).toBe('80')
+    expect(container.querySelector('input[aria-label="앞쪽 여유cm"]')).toBeNull()
+    setInput(inputByLabel('문 폭cm'), '90')
+    click(findButton('적용'))
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ wCm: 90, dCm: 90, name: '방문 열림' }),
+    )
+  })
 })

@@ -167,4 +167,26 @@ describe('LayoutBar', () => {
     expect(findButton('이름 변경').disabled).toBe(true)
     expect(findButton('삭제').disabled).toBe(true)
   })
+
+  test('이름 변경 중 다른 탭을 클릭하면 폼을 닫고 전환한다', () => {
+    const onSelect = vi.fn()
+    render(<LayoutBar {...props({ onSelect })} />)
+    click(findButton('이름 변경'))
+    expect(container.querySelector('input[aria-label="배치안 이름"]')).not.toBeNull()
+
+    click(tab('배치안 2'))
+    expect(onSelect).toHaveBeenCalledWith('layout-2')
+    expect(container.querySelector('input[aria-label="배치안 이름"]')).toBeNull()
+  })
+
+  test('이름 변경 중 disabled로 전환되면 폼을 숨긴다', () => {
+    render(<LayoutBar {...props()} />)
+    click(findButton('이름 변경'))
+    expect(container.querySelector('input[aria-label="배치안 이름"]')).not.toBeNull()
+
+    act(() => {
+      root?.render(<LayoutBar {...props({ disabled: true })} />)
+    })
+    expect(container.querySelector('input[aria-label="배치안 이름"]')).toBeNull()
+  })
 })

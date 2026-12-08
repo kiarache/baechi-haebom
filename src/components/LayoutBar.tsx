@@ -63,7 +63,10 @@ export function LayoutBar({
             className="layout-tab"
             aria-selected={layout.id === activeLayoutId}
             disabled={disabled}
-            onClick={() => onSelect(layout.id)}
+            onClick={() => {
+              closeRename()
+              onSelect(layout.id)
+            }}
           >
             {layout.name}
           </button>
@@ -87,7 +90,7 @@ export function LayoutBar({
           삭제
         </button>
       </div>
-      {renaming && (
+      {renaming && !disabled && (
         <form className="layout-rename-form" onSubmit={handleRename}>
           <input
             type="text"

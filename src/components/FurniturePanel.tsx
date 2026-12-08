@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { isValidSize } from '../model/items'
-import { FURNITURE_PRESETS } from '../model/presets'
+import { DOOR_PRESETS, FURNITURE_PRESETS } from '../model/presets'
+import type { DoorHinge } from '../model/types'
 
 export type FurniturePanelProps = {
   onAdd: (spec: { name: string; wCm: number; dCm: number }) => void
   disabled: boolean
+  onAddDoor?: (spec: { name: string; wCm: number; hinge: DoorHinge }) => void
 }
 
 const INVALID_SIZE_MESSAGE = '1~1000cm 사이로 입력해 주세요.'
@@ -13,7 +15,7 @@ const DISABLED_MESSAGE = '먼저 축척을 맞춰 주세요.'
 const DEFAULT_NAME = '가구'
 const SHEET_BODY_ID = 'furniture-panel-body'
 
-export function FurniturePanel({ onAdd, disabled }: FurniturePanelProps) {
+export function FurniturePanel({ onAdd, disabled, onAddDoor }: FurniturePanelProps) {
   // 모바일(<768px)에서는 하단 접이식 시트로 쓴다. 데스크톱에서는 CSS가 이 상태를 무시한다.
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -79,6 +81,27 @@ export function FurniturePanel({ onAdd, disabled }: FurniturePanelProps) {
             </button>
           ))}
         </div>
+        {onAddDoor !== undefined && (
+          <div className="furniture-doors">
+            <h3 className="furniture-form-title">문 열림</h3>
+            <div className="furniture-presets">
+              {DOOR_PRESETS.map(preset => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  className="furniture-preset"
+                  disabled={disabled}
+                  onClick={() => {
+                    onAddDoor({ name: preset.name, wCm: preset.wCm, hinge: preset.hinge })
+                    setOpen(false)
+                  }}
+                >
+                  {`${preset.name} ${preset.wCm}cm`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <form className="furniture-form" onSubmit={handleSubmit} noValidate>
           <h3 className="furniture-form-title">직접 입력</h3>
           <label className="furniture-field">

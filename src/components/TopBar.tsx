@@ -18,6 +18,8 @@ export type TopBarProps = {
   canRedo?: boolean
   onUndo?: () => void
   onRedo?: () => void
+  showClearance?: boolean
+  onShowClearanceChange?: (on: boolean) => void
 }
 
 export function TopBar({
@@ -38,6 +40,8 @@ export function TopBar({
   canRedo = false,
   onUndo,
   onRedo,
+  showClearance = true,
+  onShowClearanceChange,
 }: TopBarProps) {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -83,6 +87,16 @@ export function TopBar({
         />
         <span>눈금 자석</span>
       </label>
+      {onShowClearanceChange !== undefined && (
+        <label className="top-bar-magnet">
+          <input
+            type="checkbox"
+            checked={showClearance}
+            onChange={event => onShowClearanceChange(event.target.checked)}
+          />
+          <span>여유 공간</span>
+        </label>
+      )}
       {canCancel && (
         <button type="button" onClick={onCancel}>
           취소
