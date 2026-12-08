@@ -6,6 +6,7 @@ import { FloorplanPrepModal } from './components/FloorplanPrepModal'
 import type { PrepSource } from './components/FloorplanPrepModal'
 import { FurniturePanel } from './components/FurniturePanel'
 import { ItemToolbar } from './components/ItemToolbar'
+import { LayoutBar } from './components/LayoutBar'
 import { PlanCanvas } from './components/PlanCanvas'
 import type { Segment } from './components/PlanCanvas'
 import { PwaBanner } from './components/PwaBanner'
@@ -24,6 +25,7 @@ import { proposeScale } from './floorplan/autoScale'
 import type { ScaleProposal } from './floorplan/autoScale'
 import { readDimensionNumbers } from './floorplan/ocr'
 import { createItem } from './model/items'
+import { getProjectLayouts } from './model/layouts'
 import { computePxPerCm, pxToCm } from './model/scale'
 import type { Point } from './model/types'
 import { usePwaInstall } from './pwa/usePwaInstall'
@@ -137,6 +139,10 @@ function App() {
   const addDisabled = floorplan === null || pxPerCm === null
   const selectedItem =
     state.project.items.find(item => item.id === state.selectedId) ?? null
+  const { layouts, activeLayoutId } = getProjectLayouts(state.project)
+  const showLayoutBar = floorplan !== null || layouts.length > 1
+  const canUndo = mode === 'edit' && state.past.length > 0
+  const canRedo = mode === 'edit' && state.future.length > 0
 
   // 프로젝트가 바뀔 때마다 디바운스 없이 즉시 저장한다. 저장 성공은 다른
   // 안내 문구를 지우지 않고, 실패했을 때만 이유를 표시한다.
@@ -460,6 +466,20 @@ function App() {
     const handleKeyDown = (event: KeyboardEvent) => {
       // 준비 모달이 열려 있으면 뒤쪽 캔버스 단축키를 모두 막는다(Esc는 모달이 처리).
       if (prepSource !== null) return
+      const key = event.key.toLowerCase()
+      const command = (event.ctrlKey || event.metaKey) && !event.altKey
+      if (mode === 'edit' && command && !isEditableEventTarget(event.target)) {
+        if (key === 'z' && !event.shiftKey) {
+          event.preventDefault()
+          dispatch({ type: 'undo' })
+          return
+        }
+        if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey)) {
+          event.preventDefault()
+          dispatch({ type: 'redo' })
+          return
+        }
+      }
       if (event.key === 'Escape') {
         if (mode !== 'edit') handleCancelMode()
         return
@@ -545,6 +565,10 @@ function App() {
         onMagnetChange={setMagnet}
         canInstall={pwaInstall.canPromptInstall}
         onInstall={handleInstall}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={() => dispatch({ type: 'undo' })}
+        onRedo={() => dispatch({ type: 'redo' })}
       />
       <PwaBanner
         needRefresh={pwaUpdate.needRefresh}
@@ -553,6 +577,18 @@ function App() {
         showIosGuide={pwaInstall.showIosGuide}
         onDismissIosGuide={pwaInstall.dismissIosGuide}
       />
+      {showLayoutBar && (
+        <LayoutBar
+          layouts={layouts}
+          activeLayoutId={activeLayoutId}
+          disabled={mode !== 'edit'}
+          onSelect={id => dispatch({ type: 'switchLayout', id })}
+          onAdd={() => dispatch({ type: 'addLayout' })}
+          onDuplicate={() => dispatch({ type: 'duplicateLayout' })}
+          onRename={(id, name) => dispatch({ type: 'renameLayout', id, name })}
+          onDelete={id => dispatch({ type: 'deleteLayout', id })}
+        />
+      )}
       {mode === 'calibrate' && (
         <form
           className="calibrate-form"
@@ -622,10 +658,14 @@ function App() {
           />
           {selectedItem !== null && (
             <ItemToolbar
+              key={`${selectedItem.id}:${selectedItem.name}:${selectedItem.wCm}:${selectedItem.dCm}:${selectedItem.color ?? 'purple'}`}
               item={selectedItem}
               onRotate={() => dispatch({ type: 'rotateItem', id: selectedItem.id })}
               onDuplicate={() => dispatch({ type: 'duplicateItem', id: selectedItem.id })}
               onDelete={() => dispatch({ type: 'deleteItem', id: selectedItem.id })}
+              onUpdate={patch =>
+                dispatch({ type: 'updateItem', id: selectedItem.id, patch })
+              }
             />
           )}
         </main>
