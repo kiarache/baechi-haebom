@@ -6,6 +6,7 @@ import {
   isValidSize,
   newId,
   rotateItem,
+  updateItem,
 } from './items'
 import { FURNITURE_PRESETS } from './presets'
 
@@ -39,4 +40,51 @@ test('newId는 randomUUID가 없어도 고유 문자열', () => {
   expect(a.length).toBeGreaterThan(0)
   expect(a).not.toBe(b)
   vi.unstubAllGlobals()
+})
+
+const baseItem = {
+  ...createItem({ name: '책상', wCm: 120, dCm: 60 }, { xCm: 10, yCm: 20 }),
+  id: 'item-1',
+}
+
+test('updateItem은 이름·가로·세로·색상을 반영한다', () => {
+  const updated = updateItem(baseItem, {
+    name: '  큰 책상  ',
+    wCm: 140,
+    dCm: 70,
+    color: 'blue',
+  })
+  expect(updated).toMatchObject({
+    name: '큰 책상',
+    wCm: 140,
+    dCm: 70,
+    color: 'blue',
+    xCm: 10,
+    yCm: 20,
+  })
+})
+
+test('updateItem은 빈 이름을 가구로 대체한다', () => {
+  expect(
+    updateItem(baseItem, { name: '   ', wCm: 120, dCm: 60, color: 'purple' }).name,
+  ).toBe('가구')
+})
+
+test.each([
+  [0, 60],
+  [120, 1001],
+  [Number.NaN, 60],
+])('updateItem은 범위 밖 크기(%s×%s)면 원본 참조를 유지한다', (wCm, dCm) => {
+  const updated = updateItem(baseItem, { name: '큰 책상', wCm, dCm, color: 'blue' })
+  expect(updated).toBe(baseItem)
+})
+
+test('updateItem은 최종 값이 같으면 원본 참조를 유지한다', () => {
+  const updated = updateItem(baseItem, {
+    name: '책상',
+    wCm: 120,
+    dCm: 60,
+    color: 'purple',
+  })
+  expect(updated).toBe(baseItem)
 })

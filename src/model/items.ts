@@ -1,4 +1,12 @@
-import type { Item, Rotation } from './types'
+import type { Item, ItemColor, Rotation } from './types'
+import { resolveItemColor } from './colors'
+
+export type ItemUpdatePatch = {
+  name: string
+  wCm: number
+  dCm: number
+  color: ItemColor
+}
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -45,4 +53,21 @@ export function isValidSize(wCm: number, dCm: number): boolean {
     dCm >= 1 &&
     dCm <= 1000
   )
+}
+
+// 인라인 수정 결과를 반영한다. 값이 그대로면 원본 참조를 유지해 Undo 항목이 쌓이지 않게 한다.
+export function updateItem(item: Item, patch: ItemUpdatePatch): Item {
+  if (!isValidSize(patch.wCm, patch.dCm)) return item
+  const trimmed = patch.name.trim()
+  const name = trimmed === '' ? '가구' : trimmed
+  const color = resolveItemColor(patch.color)
+  if (
+    item.name === name &&
+    item.wCm === patch.wCm &&
+    item.dCm === patch.dCm &&
+    resolveItemColor(item.color) === color
+  ) {
+    return item
+  }
+  return { ...item, name, wCm: patch.wCm, dCm: patch.dCm, color }
 }

@@ -2,6 +2,8 @@ export type Point = { x: number; y: number }
 
 export type Rotation = 0 | 90 | 180 | 270
 
+export type ItemColor = 'purple' | 'blue' | 'green' | 'orange' | 'pink' | 'gray'
+
 export type Item = {
   id: string
   name: string
@@ -10,6 +12,7 @@ export type Item = {
   xCm: number
   yCm: number
   rotation: Rotation
+  color?: ItemColor
 }
 
 export type Calibration = { a: Point; b: Point; lengthCm: number }
@@ -22,8 +25,16 @@ export type Floorplan = {
   calibration: Calibration | null
 }
 
+export type LayoutVariant = {
+  id: string
+  name: string
+  items: Item[]
+}
+
 export type Project = {
   version: 1
   floorplan: Floorplan | null
   items: Item[]
+  layouts?: LayoutVariant[]
+  activeLayoutId?: string
 }
