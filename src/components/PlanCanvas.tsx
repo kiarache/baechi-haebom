@@ -31,7 +31,7 @@ export type PlanCanvasProps = {
   onViewChange?: (view: number) => void
 }
 
-const EMPTY_MESSAGE = '평면도 이미지나 PDF를 올려 주세요.'
+const EMPTY_MESSAGE = '평면도 이미지나 PDF를 올리거나 끌어다 놓으세요. (붙여넣기 가능)'
 const SCALE_HINT = '먼저 축척을 맞춰 주세요'
 // 화면 기준 크기(px)를 view로 나누어 캔버스 좌표계에 맞춘다.
 const HANDLE_RADIUS = 8

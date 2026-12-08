@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import type { DragEvent } from 'react'
 import type Konva from 'konva'
 import './App.css'
+import { FloorplanPrepModal } from './components/FloorplanPrepModal'
+import type { PrepSource } from './components/FloorplanPrepModal'
 import { FurniturePanel } from './components/FurniturePanel'
 import { ItemToolbar } from './components/ItemToolbar'
 import { PlanCanvas } from './components/PlanCanvas'
 import type { Segment } from './components/PlanCanvas'
 import { PwaBanner } from './components/PwaBanner'
 import { TopBar } from './components/TopBar'
-import { imageFileToDataUrl, dataUrlToGray } from './floorplan/loadImage'
+import type { PreparedFloorplan } from './floorplan/cropTransform'
+import {
+  classifyFloorplanFile,
+  extractClipboardFile,
+  hasDraggedFiles,
+  isEditableEventTarget,
+  UNSUPPORTED_FILE_MESSAGE,
+} from './floorplan/fileInput'
+import { dataUrlToGray, loadImageFile } from './floorplan/loadImage'
+import type { PdfSession } from './floorplan/pdfToImage'
 import { proposeScale } from './floorplan/autoScale'
 import type { ScaleProposal } from './floorplan/autoScale'
 import { readDimensionNumbers } from './floorplan/ocr'
@@ -51,10 +63,6 @@ function saveErrorMessage(reason: 'quota' | 'unavailable'): string {
 
 type Mode = 'edit' | 'calibrate' | 'measure'
 type LengthUnit = 'cm' | 'mm'
-
-function isPdfFile(file: File): boolean {
-  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-}
 
 function calibrateHint(segment: Segment): string {
   if (segment.a === null) return CALIBRATE_HINT_EMPTY
@@ -185,33 +193,167 @@ function App() {
 
   // 로딩 중 다른 파일을 고르면 마지막에 고른 파일만 반영한다.
   const uploadSeqRef = useRef(0)
-  const handleFile = useCallback(async (file: File) => {
-    const seq = ++uploadSeqRef.current
-    invalidateAutoScale()
-    setStatus(LOADING_STATUS)
-    try {
-      // pdf.js(약 1MB)는 PDF를 올릴 때만 불러온다.
-      const loaded = isPdfFile(file)
-        ? await (await import('./floorplan/pdfToImage')).pdfFileToDataUrl(file)
-        : await imageFileToDataUrl(file)
-      if (seq !== uploadSeqRef.current) return
+  const [prepSource, setPrepSource] = useState<PrepSource | null>(null)
+  const prepSourceRef = useRef<PrepSource | null>(null)
+  const [draggingFiles, setDraggingFiles] = useState(false)
+  const dragDepthRef = useRef(0)
+
+  // 준비 모달이 소유한 원본 이미지 ObjectURL·PDF 문서를 닫을 때 정리한다.
+  const disposePrepSource = useCallback((source: PrepSource | null) => {
+    if (source === null) return
+    if (source.kind === 'image') {
+      source.image.cleanup()
+      return
+    }
+    void source.session.destroy()
+  }, [])
+
+  useEffect(
+    () => () => {
+      disposePrepSource(prepSourceRef.current)
+    },
+    [disposePrepSource],
+  )
+
+  const openPrepSource = useCallback(
+    (next: PrepSource) => {
+      const previous = prepSourceRef.current
+      prepSourceRef.current = next
+      setPrepSource(next)
+      disposePrepSource(previous)
+    },
+    [disposePrepSource],
+  )
+
+  const handleFile = useCallback(
+    async (file: File) => {
+      const seq = ++uploadSeqRef.current
+      const kind = classifyFloorplanFile(file)
+      if (kind === 'unsupported') {
+        setStatus(UNSUPPORTED_FILE_MESSAGE)
+        return
+      }
+      invalidateAutoScale()
+      setStatus(LOADING_STATUS)
+
+      if (kind === 'pdf') {
+        let session: PdfSession | null = null
+        try {
+          // pdf.js(약 1MB)는 PDF를 올릴 때만 불러온다.
+          const pdfModule = await import('./floorplan/pdfToImage')
+          session = await pdfModule.openPdfSession(file)
+          const initialPage = session.pageCount === 1 ? await session.renderPage(1) : null
+          if (seq !== uploadSeqRef.current) {
+            await session.destroy()
+            return
+          }
+          openPrepSource({ kind: 'pdf', session, initialPage })
+          setStatus('')
+        } catch (error) {
+          if (session !== null) await session.destroy()
+          if (seq !== uploadSeqRef.current) return
+          setStatus(
+            error instanceof Error ? error.message : '파일을 불러오지 못했습니다.',
+          )
+        }
+        return
+      }
+
+      try {
+        const loaded = await loadImageFile(file)
+        if (seq !== uploadSeqRef.current) {
+          loaded.cleanup()
+          return
+        }
+        openPrepSource({ kind: 'image', image: loaded })
+        setStatus('')
+      } catch (error) {
+        if (seq !== uploadSeqRef.current) return
+        // 실패해도 기존 평면도는 그대로 두고 상태 문구만 바꾼다.
+        setStatus(error instanceof Error ? error.message : '파일을 불러오지 못했습니다.')
+      }
+    },
+    [invalidateAutoScale, openPrepSource],
+  )
+
+  const handleApplyPrepared = useCallback(
+    (prepared: PreparedFloorplan) => {
+      invalidateAutoScale()
       dispatch({
         type: 'setFloorplan',
-        imageDataUrl: loaded.dataUrl,
-        widthPx: loaded.widthPx,
-        heightPx: loaded.heightPx,
+        imageDataUrl: prepared.dataUrl,
+        widthPx: prepared.widthPx,
+        heightPx: prepared.heightPx,
       })
-      // 새 평면도는 축척도 좌표 기준도 새로 시작한다.
       setMode('edit')
       setSegment(EMPTY_SEGMENT)
       setLengthValue('')
       setStatus('')
-    } catch (error) {
-      if (seq !== uploadSeqRef.current) return
-      // 실패해도 기존 평면도는 그대로 두고 상태 문구만 바꾼다.
-      setStatus(error instanceof Error ? error.message : '파일을 불러오지 못했습니다.')
+      const current = prepSourceRef.current
+      prepSourceRef.current = null
+      setPrepSource(null)
+      disposePrepSource(current)
+    },
+    [disposePrepSource, invalidateAutoScale],
+  )
+
+  const handleCancelPrep = useCallback(() => {
+    // 진행 중인 로딩 결과가 모달을 다시 열지 못하게 한다.
+    uploadSeqRef.current += 1
+    const current = prepSourceRef.current
+    prepSourceRef.current = null
+    setPrepSource(null)
+    disposePrepSource(current)
+    setStatus('')
+  }, [disposePrepSource])
+
+  // 클립보드 이미지·PDF 붙여넣기. 입력 중이거나 텍스트만 붙여넣을 때는 가로채지 않는다.
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      if (prepSource !== null) return
+      if (isEditableEventTarget(event.target)) return
+      const extracted = extractClipboardFile(event.clipboardData)
+      if (extracted.kind === 'file') {
+        event.preventDefault()
+        void handleFile(extracted.file)
+        return
+      }
+      if (extracted.kind === 'unsupported') {
+        event.preventDefault()
+        setStatus(UNSUPPORTED_FILE_MESSAGE)
+      }
     }
-  }, [invalidateAutoScale])
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [handleFile, prepSource])
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    dragDepthRef.current += 1
+    if (prepSource === null) setDraggingFiles(true)
+  }
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    // 브라우저가 이미지·PDF를 새 탭으로 여는 기본 동작을 막는다.
+    event.preventDefault()
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setDraggingFiles(false)
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    dragDepthRef.current = 0
+    setDraggingFiles(false)
+    if (hasDraggedFiles(event.dataTransfer)) event.preventDefault()
+    if (prepSource !== null) return
+    const file = event.dataTransfer.files[0]
+    if (file !== undefined) void handleFile(file)
+  }
+
 
   // 새 가구는 평면도 중앙에 놓는다. 좌표·크기는 모두 cm로 저장한다.
   const handleAddItem = useCallback(
@@ -316,6 +458,8 @@ function App() {
   // 입력 중에는 단축키를 가로채지 않는다.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // 준비 모달이 열려 있으면 뒤쪽 캔버스 단축키를 모두 막는다(Esc는 모달이 처리).
+      if (prepSource !== null) return
       if (event.key === 'Escape') {
         if (mode !== 'edit') handleCancelMode()
         return
@@ -346,7 +490,7 @@ function App() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mode, handleCancelMode, state.selectedId])
+  }, [mode, handleCancelMode, state.selectedId, prepSource])
 
   const handleApplyCalibration = useCallback(() => {
     invalidateAutoScale()
@@ -380,7 +524,13 @@ function App() {
   const calibrateReady = segment.a !== null && segment.b !== null
 
   return (
-    <div className="app">
+    <div
+      className="app"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <TopBar
         onFile={handleFile}
         onCalibrate={handleCalibrate}
@@ -481,6 +631,19 @@ function App() {
         </main>
       </div>
       <footer className="app-footer">{DISCLAIMER}</footer>
+      {draggingFiles && prepSource === null && (
+        <div className="drop-overlay">
+          <div className="drop-overlay-card">평면도 이미지 또는 PDF를 놓아 주세요</div>
+        </div>
+      )}
+      {prepSource !== null && (
+        <FloorplanPrepModal
+          source={prepSource}
+          onApply={handleApplyPrepared}
+          onCancel={handleCancelPrep}
+          onError={setStatus}
+        />
+      )}
     </div>
   )
 }
