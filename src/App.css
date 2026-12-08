@@ -1,6 +1,7 @@
 #root {
   display: flex;
   flex-direction: column;
+  height: 100svh;
   min-height: 100svh;
 }
 
@@ -9,8 +10,9 @@
   flex: 1 1 auto;
   flex-direction: column;
   width: 100%;
+  height: 100svh;
   min-height: 100svh;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 .top-bar {
@@ -380,6 +382,7 @@
   flex: 1 1 auto;
   align-items: stretch;
   min-height: 0;
+  overflow: hidden;
 }
 
 .furniture-panel {
@@ -452,6 +455,16 @@
 .furniture-form-submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.furniture-doors {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.furniture-doors .furniture-form-title {
+  margin: 0 0 10px;
 }
 
 .furniture-form {
@@ -621,6 +634,31 @@
   gap: 8px;
 }
 
+.clearance-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.item-toolbar .clearance-presets button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.item-toolbar .clearance-presets button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
 .color-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -686,19 +724,28 @@
 
 .app-canvas {
   position: relative;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 12px 0;
+  padding: 0;
+  overflow: hidden;
   background: var(--bg);
 }
 
 .plan-canvas {
   position: relative;
-  touch-action: none; /* 캔버스 위 터치는 스크롤·확대 대신 Konva가 받는다 */
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
   width: 100%;
+  height: 100%;
+  min-height: 240px;
   max-width: 100%;
   overflow: hidden;
+  touch-action: none; /* 캔버스 위 터치는 스크롤·확대 대신 Konva가 받는다 */
 }
 
 .plan-canvas-empty {
@@ -725,7 +772,56 @@
   transform: translateX(-50%);
 }
 
+.zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 12px rgba(31, 36, 48, 0.12);
+}
+
+.zoom-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.zoom-controls button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.zoom-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.zoom-controls button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .app-footer {
+  flex: 0 0 auto;
   position: sticky;
   bottom: 0;
   z-index: 5;
@@ -741,6 +837,7 @@
    시트(접힘 52px)가 캔버스·고지 문구를 가리지 않도록 본문 끝에 같은 높이의 여백을 둔다. */
 @media (max-width: 767px) {
   .app {
+    height: 100svh;
     padding-bottom: calc(52px + env(safe-area-inset-bottom));
   }
 
@@ -749,7 +846,7 @@
   }
 
   .app-canvas {
-    padding: 8px 0;
+    padding: 0;
   }
 
   .app-footer {
@@ -884,7 +981,7 @@
   }
 
   .app-canvas {
-    padding: 8px 0;
+    padding: 0;
   }
 }
 
@@ -1331,5 +1428,14 @@
   .crop-output {
     width: 100%;
     margin-left: 0;
+  }
+}
+
+@media (max-height: 520px) {
+  #root,
+  .app {
+    height: auto;
+    min-height: 100svh;
+    overflow: visible;
   }
 }

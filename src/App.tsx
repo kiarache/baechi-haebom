@@ -24,10 +24,10 @@ import type { PdfSession } from './floorplan/pdfToImage'
 import { proposeScale } from './floorplan/autoScale'
 import type { ScaleProposal } from './floorplan/autoScale'
 import { readDimensionNumbers } from './floorplan/ocr'
-import { createItem } from './model/items'
+import { createDoorItem, createItem, resolveClearanceCm, resolveDoorHinge } from './model/items'
 import { getProjectLayouts } from './model/layouts'
 import { computePxPerCm, pxToCm } from './model/scale'
-import type { Point } from './model/types'
+import type { DoorHinge, Point } from './model/types'
 import { usePwaInstall } from './pwa/usePwaInstall'
 import { usePwaUpdate } from './pwa/usePwaUpdate'
 import { initialState, projectReducer } from './state/projectReducer'
@@ -116,6 +116,9 @@ function App() {
   const [status, setStatus] = useState('')
   // 축척 점·측정 점을 눈금에 붙일지 여부. 화면 설정이라 저장하지 않는다.
   const [magnet, setMagnet] = useState(true)
+  // 여유 공간 표시도 화면 세션 설정이라 저장하지 않는다.
+  const [showClearance, setShowClearance] = useState(true)
+  const viewportCenterRef = useRef<Point | null>(null)
   // 축척·측정에 쓰는 두 점. 좌표는 모두 이미지 px이며 App이 유일한 소유자다.
   const [segment, setSegment] = useState<Segment>(EMPTY_SEGMENT)
   const [lengthValue, setLengthValue] = useState('')
@@ -157,6 +160,11 @@ function App() {
     viewRef.current = nextView
   }, [])
 
+  // 확대·이동 중 새 가구·문을 현재 보이는 화면 중앙에 놓기 위해 최신 중심만 기억한다.
+  const handleViewportCenterChange = useCallback((centerPx: Point) => {
+    viewportCenterRef.current = centerPx
+  }, [])
+
   // 진행 중인 자동 축척이 있으면 결과를 버린다.
   const invalidateAutoScale = useCallback(() => {
     autoScaleSeqRef.current += 1
@@ -184,9 +192,23 @@ function App() {
           setStatus(EXPORT_NO_STAGE_ERROR)
           return
         }
+        // 화면 카메라와 무관하게 전체 평면도를 100% 기준 원본 해상도로 캡처한다.
         const view = viewRef.current
-        const pixelRatio = view > 0 && Number.isFinite(view) ? Math.max(1, 1 / view) : 1
-        const dataUrl = stage.toDataURL({ pixelRatio })
+        const baseView = view > 0 && Number.isFinite(view) ? view : 1
+        const prevPos = stage.position()
+        const prevScale = { x: stage.scaleX(), y: stage.scaleY() }
+        let dataUrl: string
+        try {
+          stage.position({ x: 0, y: 0 })
+          stage.scale({ x: baseView, y: baseView })
+          stage.batchDraw()
+          const pixelRatio = Math.max(1, 1 / baseView)
+          dataUrl = stage.toDataURL({ pixelRatio })
+        } finally {
+          stage.position(prevPos)
+          stage.scale(prevScale)
+          stage.batchDraw()
+        }
         const link = document.createElement('a')
         link.href = dataUrl
         link.download = EXPORT_FILENAME
@@ -295,6 +317,7 @@ function App() {
       setSegment(EMPTY_SEGMENT)
       setLengthValue('')
       setStatus('')
+      viewportCenterRef.current = null
       const current = prepSourceRef.current
       prepSourceRef.current = null
       setPrepSource(null)
@@ -361,17 +384,33 @@ function App() {
   }
 
 
-  // 새 가구는 평면도 중앙에 놓는다. 좌표·크기는 모두 cm로 저장한다.
+  // 새 가구·문은 현재 보이는 뷰포트 중심(도면 경계 안)에 놓는다. 좌표·크기는 cm로 저장한다.
+  const spawnPointCm = useCallback(() => {
+    if (floorplan === null || floorplan.pxPerCm === null) return { xCm: 0, yCm: 0 }
+    const center = viewportCenterRef.current ?? {
+      x: floorplan.widthPx / 2,
+      y: floorplan.heightPx / 2,
+    }
+    return {
+      xCm: pxToCm(center.x, floorplan.pxPerCm),
+      yCm: pxToCm(center.y, floorplan.pxPerCm),
+    }
+  }, [floorplan])
+
   const handleAddItem = useCallback(
     (spec: { name: string; wCm: number; dCm: number }) => {
       if (floorplan === null || floorplan.pxPerCm === null) return
-      const at = {
-        xCm: pxToCm(floorplan.widthPx / 2, floorplan.pxPerCm),
-        yCm: pxToCm(floorplan.heightPx / 2, floorplan.pxPerCm),
-      }
-      dispatch({ type: 'addItem', item: createItem(spec, at) })
+      dispatch({ type: 'addItem', item: createItem(spec, spawnPointCm()) })
     },
-    [floorplan],
+    [floorplan, spawnPointCm],
+  )
+
+  const handleAddDoor = useCallback(
+    (spec: { name: string; wCm: number; hinge: DoorHinge }) => {
+      if (floorplan === null || floorplan.pxPerCm === null) return
+      dispatch({ type: 'addItem', item: createDoorItem(spec, spawnPointCm()) })
+    },
+    [floorplan, spawnPointCm],
   )
 
   const handleCalibrate = useCallback(() => {
@@ -563,6 +602,8 @@ function App() {
         status={status}
         magnet={magnet}
         onMagnetChange={setMagnet}
+        showClearance={showClearance}
+        onShowClearanceChange={setShowClearance}
         canInstall={pwaInstall.canPromptInstall}
         onInstall={handleInstall}
         canUndo={canUndo}
@@ -644,7 +685,11 @@ function App() {
         </div>
       )}
       <div className="app-body">
-        <FurniturePanel onAdd={handleAddItem} disabled={addDisabled} />
+        <FurniturePanel
+          onAdd={handleAddItem}
+          disabled={addDisabled}
+          onAddDoor={handleAddDoor}
+        />
         <main className="app-canvas">
           <PlanCanvas
             state={state}
@@ -655,10 +700,12 @@ function App() {
             onSegmentChange={handleSegmentChange}
             onViewChange={handleViewChange}
             stageRef={stageRef}
+            showClearance={showClearance}
+            onViewportCenterChange={handleViewportCenterChange}
           />
           {selectedItem !== null && (
             <ItemToolbar
-              key={`${selectedItem.id}:${selectedItem.name}:${selectedItem.wCm}:${selectedItem.dCm}:${selectedItem.color ?? 'purple'}`}
+              key={`${selectedItem.id}:${selectedItem.name}:${selectedItem.wCm}:${selectedItem.dCm}:${selectedItem.color ?? 'purple'}:${resolveClearanceCm(selectedItem)}:${resolveDoorHinge(selectedItem)}`}
               item={selectedItem}
               onRotate={() => dispatch({ type: 'rotateItem', id: selectedItem.id })}
               onDuplicate={() => dispatch({ type: 'duplicateItem', id: selectedItem.id })}
@@ -666,6 +713,7 @@ function App() {
               onUpdate={patch =>
                 dispatch({ type: 'updateItem', id: selectedItem.id, patch })
               }
+              onFlipHinge={() => dispatch({ type: 'flipDoorHinge', id: selectedItem.id })}
             />
           )}
         </main>
