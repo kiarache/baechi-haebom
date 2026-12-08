@@ -2,8 +2,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { IOS_DISMISS_STORAGE_KEY } from './pwaEnv'
-import type { BeforeInstallPromptEvent } from './pwaEnv'
+import { INSTALL_PROMPT_BUFFER_KEY, IOS_DISMISS_STORAGE_KEY } from './pwaEnv'
+import type { BeforeInstallPromptEvent, InstallPromptWindow } from './pwaEnv'
 import { usePwaInstall } from './usePwaInstall'
 import type { PwaInstallState, UsePwaInstallOptions } from './usePwaInstall'
 
@@ -12,8 +12,21 @@ import type { PwaInstallState, UsePwaInstallOptions } from './usePwaInstall'
 const IPHONE_SAFARI_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
+const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(
+  window.navigator,
+  'userAgent',
+)
+const originalMaxTouchPointsDescriptor = Object.getOwnPropertyDescriptor(
+  window.navigator,
+  'maxTouchPoints',
+)
+
 let container: HTMLDivElement
 let root: Root | null = null
+
+function bufferWindow(): InstallPromptWindow {
+  return window as InstallPromptWindow
+}
 
 function setUserAgent(userAgent: string, maxTouchPoints: number) {
   Object.defineProperty(window.navigator, 'userAgent', {
@@ -24,6 +37,18 @@ function setUserAgent(userAgent: string, maxTouchPoints: number) {
     configurable: true,
     value: maxTouchPoints,
   })
+}
+
+function restoreProperty(
+  target: object,
+  key: string,
+  descriptor: PropertyDescriptor | undefined,
+) {
+  if (descriptor === undefined) {
+    Reflect.deleteProperty(target, key)
+    return
+  }
+  Object.defineProperty(target, key, descriptor)
 }
 
 function setStandaloneMode(matches: boolean) {
@@ -70,6 +95,7 @@ function fireBeforeInstallPrompt(outcome: 'accepted' | 'dismissed') {
 
 beforeEach(() => {
   localStorage.clear()
+  bufferWindow()[INSTALL_PROMPT_BUFFER_KEY] = null
   container = document.createElement('div')
   document.body.appendChild(container)
 })
@@ -80,11 +106,39 @@ afterEach(() => {
   })
   root = null
   container.remove()
+  bufferWindow()[INSTALL_PROMPT_BUFFER_KEY] = null
+  restoreProperty(window.navigator, 'userAgent', originalUserAgentDescriptor)
+  restoreProperty(window.navigator, 'maxTouchPoints', originalMaxTouchPointsDescriptor)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 describe('usePwaInstall', () => {
+  test('마운트 전에 버퍼링된 beforeinstallprompt를 수거하고 슬롯을 비운다', async () => {
+    const prompt = vi.fn(async () => undefined)
+    const event = new Event('beforeinstallprompt', {
+      cancelable: true,
+    }) as BeforeInstallPromptEvent
+    Object.defineProperty(event, 'prompt', { value: prompt })
+    Object.defineProperty(event, 'userChoice', {
+      value: Promise.resolve({ outcome: 'accepted', platform: 'web' }),
+    })
+    bufferWindow()[INSTALL_PROMPT_BUFFER_KEY] = event
+
+    const state = mountHook()
+
+    expect(state().canPromptInstall).toBe(true)
+    expect(bufferWindow()[INSTALL_PROMPT_BUFFER_KEY]).toBeNull()
+
+    let result = ''
+    await act(async () => {
+      result = await state().promptInstall()
+    })
+
+    expect(result).toBe('accepted')
+    expect(prompt).toHaveBeenCalledTimes(1)
+  })
+
   test('beforeinstallprompt 수신 시 preventDefault하고 설치 버튼 상태가 된다', () => {
     const state = mountHook()
     expect(state().canPromptInstall).toBe(false)

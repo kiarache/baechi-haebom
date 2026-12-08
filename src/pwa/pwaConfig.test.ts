@@ -35,9 +35,7 @@ test('상대 경로 매니페스트 및 기본 메타 설정', () => {
 })
 
 test('Workbox 프리캐시에 .mjs(PDF 워커)와 3MB 상한 및 캐시 정리 포함', () => {
-  expect(PWA_OPTIONS.workbox?.globPatterns).toEqual([
-    '**/*.{js,mjs,css,html,svg,png,webmanifest}',
-  ])
+  expect(PWA_OPTIONS.workbox?.globPatterns).toEqual(['**/*.{js,mjs,css,html}'])
   expect(PWA_OPTIONS.workbox?.maximumFileSizeToCacheInBytes).toBe(3 * 1024 * 1024)
   expect(PWA_OPTIONS.workbox?.navigateFallback).toBe('index.html')
   expect(PWA_OPTIONS.workbox?.cleanupOutdatedCaches).toBe(true)

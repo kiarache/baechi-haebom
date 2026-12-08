@@ -11,6 +11,23 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>배치해봄</title>
+    <script>
+      // React 마운트 전에 발생하는 beforeinstallprompt를 1건 보관해 설치 버튼에서 소비한다.
+      (function () {
+        var standalone =
+          (typeof window.matchMedia === 'function' &&
+            window.matchMedia('(display-mode: standalone)').matches) ||
+          window.navigator.standalone === true
+        if (standalone) return
+        window.addEventListener('beforeinstallprompt', function (event) {
+          event.preventDefault()
+          window.__baechiHaebomBeforeInstallPrompt = event
+        })
+        window.addEventListener('appinstalled', function () {
+          window.__baechiHaebomBeforeInstallPrompt = null
+        })
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

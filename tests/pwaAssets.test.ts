@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { describe, expect, test } from 'vitest'
+import { INSTALL_PROMPT_BUFFER_KEY } from '../src/pwa/pwaEnv'
 
 // jsdom 환경에서는 전역 URL이 jsdom 구현이라 fileURLToPath(new URL(...))가 실패한다.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -26,7 +27,8 @@ function readPngMeta(relPath: string) {
   }
   const raw = zlib.inflateSync(Buffer.concat(idats))
   const filterType = raw.readUInt8(0)
-  expect(filterType).toBe(0) // None 필터면 인덱스 1..4가 바로 (0,0) 픽셀
+  // 생성기는 None(0) 필터를 쓰지만, PNG 표준 스캔라인 필터 0~4는 모두 허용한다.
+  expect([0, 1, 2, 3, 4]).toContain(filterType)
   const channels = colorType === 6 ? 4 : 3
   const r = raw.readUInt8(1)
   const g = raw.readUInt8(2)
@@ -61,5 +63,12 @@ describe('index.html PWA 메타태그', () => {
     expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="default" />')
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="배치해봄" />')
     expect(html).toContain('<link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png" />')
+  })
+
+  test('마운트 전 beforeinstallprompt 버퍼 슬롯을 둔다', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
+    expect(html).toContain(INSTALL_PROMPT_BUFFER_KEY)
+    expect(html).toContain("addEventListener('beforeinstallprompt'")
+    expect(html).toContain("addEventListener('appinstalled'")
   })
 })

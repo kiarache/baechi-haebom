@@ -1,10 +1,18 @@
 export const IOS_DISMISS_STORAGE_KEY = 'baechi-haebom:ios-install-dismissed:v1'
 
+// index.html 인라인 스크립트가 React 마운트 전에 잡은 beforeinstallprompt를 1건 보관하는 슬롯.
+// 앱 마운트 시 usePwaInstall이 수거하고 비운다.
+export const INSTALL_PROMPT_BUFFER_KEY = '__baechiHaebomBeforeInstallPrompt' as const
+
 // Android/데스크톱 Chrome의 설치 프롬프트 이벤트. 표준 DOM 타입에는 아직 없다.
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[]
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
   prompt(): Promise<void>
+}
+
+export type InstallPromptWindow = Window & {
+  [INSTALL_PROMPT_BUFFER_KEY]?: BeforeInstallPromptEvent | null
 }
 
 type StandaloneWindow = Pick<Window, 'matchMedia'> & {
@@ -48,17 +56,19 @@ export function isIosSafari(
   return !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Android/i.test(ua)
 }
 
-function defaultGetStorage(): Pick<Storage, 'getItem'> | null {
-  return typeof localStorage === 'undefined' ? null : localStorage
+// 사생활 보호 모드·샌드박스 iframe에서는 window.localStorage getter 자체가
+// SecurityError를 던질 수 있다. 프로퍼티 접근까지 try/catch로 감싼다.
+function defaultStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
 }
 
-function defaultSetStorage(): Pick<Storage, 'setItem'> | null {
-  return typeof localStorage === 'undefined' ? null : localStorage
-}
-
-// 사생활 보호 모드 등으로 localStorage가 막혀 있어도 앱이 죽지 않게 예외를 흡수한다.
+// localStorage가 막혀 있어도 앱이 죽지 않게 예외를 흡수한다.
 export function isIosInstallDismissed(
-  storage: Pick<Storage, 'getItem'> | null = defaultGetStorage(),
+  storage: Pick<Storage, 'getItem'> | null = defaultStorage(),
 ): boolean {
   if (storage === null) return false
   try {
@@ -69,7 +79,7 @@ export function isIosInstallDismissed(
 }
 
 export function dismissIosInstall(
-  storage: Pick<Storage, 'setItem'> | null = defaultSetStorage(),
+  storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
 ): void {
   if (storage === null) return
   try {

@@ -30,8 +30,10 @@ export const PWA_OPTIONS: Partial<VitePWAOptions> = {
     ],
   },
   workbox: {
+    // 빌드 산출물에서 Workbox가 글롭으로 직접 찾을 대상만 남긴다. 매니페스트·아이콘·
+    // favicon은 vite-plugin-pwa가 includeAssets/manifest로 별도 주입하므로 중복되지 않는다.
     // .mjs를 포함해야 pdf.worker.min-*.mjs가 프리캐시된다.
-    globPatterns: ['**/*.{js,mjs,css,html,svg,png,webmanifest}'],
+    globPatterns: ['**/*.{js,mjs,css,html}'],
     maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
     navigateFallback: 'index.html',
     cleanupOutdatedCaches: true,

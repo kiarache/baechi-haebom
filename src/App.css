@@ -178,7 +178,6 @@
 
 .pwa-banner button:hover {
   border-color: var(--accent);
-  background: var(--surface);
 }
 
 .pwa-banner button:focus-visible {

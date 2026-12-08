@@ -13,18 +13,18 @@ export function usePwaUpdate(register: SwRegisterFn = defaultRegisterSw): PwaUpd
   const updateServiceWorkerRef = useRef<(reloadPage?: boolean) => Promise<void>>(
     async () => undefined,
   )
-  const mountedRef = useRef(false)
 
   useEffect(() => {
-    mountedRef.current = true
+    // 이 effect 실행에만 유효한 플래그다. 다른 effect 인스턴스와 공유하지 않는다.
+    let active = true
     const updateServiceWorker = register({
       onNeedRefresh: () => {
-        if (mountedRef.current) setNeedRefresh(true)
+        if (active) setNeedRefresh(true)
       },
     })
     updateServiceWorkerRef.current = updateServiceWorker
     return () => {
-      mountedRef.current = false
+      active = false
     }
   }, [register])
 

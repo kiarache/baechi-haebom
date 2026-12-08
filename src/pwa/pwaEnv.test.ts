@@ -112,4 +112,25 @@ describe('iOS 설치 안내 닫기 저장', () => {
     expect(isIosInstallDismissed(broken)).toBe(false)
     expect(() => dismissIosInstall(broken)).not.toThrow()
   })
+
+  test('window.localStorage getter 자체가 예외를 던져도 크래시하지 않는다', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+    try {
+      expect(() => isIosInstallDismissed()).not.toThrow()
+      expect(isIosInstallDismissed()).toBe(false)
+      expect(() => dismissIosInstall()).not.toThrow()
+    } finally {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(window, 'localStorage')
+      } else {
+        Object.defineProperty(window, 'localStorage', descriptor)
+      }
+    }
+  })
 })
