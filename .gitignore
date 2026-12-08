@@ -25,3 +25,6 @@ dist-ssr
 
 # LH 평면도 예시 (저작권 문제로 커밋하지 않음)
 examples/
+
+# Git worktrees
+.worktrees/
