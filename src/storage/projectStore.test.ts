@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { Project } from '../model/types'
+import type { Item, Project } from '../model/types'
 import { STORAGE_KEY, loadProject, saveProject } from './projectStore'
 
 beforeEach(() => localStorage.clear())
@@ -54,4 +54,82 @@ test('calibration lengthCm이 0이면 null', () => {
 test('calibration 좌표가 유한수가 아니면 null', () => {
   const fp = { imageDataUrl: 'data:x', widthPx: 800, heightPx: 600, pxPerCm: 2, calibration: { ...calibration, a: { x: 'x', y: 0 } } }
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, floorplan: fp })); expect(loadProject()).toBeNull()
+})
+
+const validItem: Item = { id: 'a', name: '책상', wCm: 120, dCm: 60, xCm: 0, yCm: 0, rotation: 0 }
+
+test('가구 색상은 왕복 저장된다', () => {
+  const project: Project = { ...p, items: [{ ...validItem, color: 'blue' }] }
+  expect(saveProject(project)).toEqual({ ok: true })
+  expect(loadProject()).toEqual(project)
+})
+
+test('가구 색상이 잘못된 값이면 null', () => {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ ...p, items: [{ ...validItem, color: 'neon' }] }),
+  )
+  expect(loadProject()).toBeNull()
+})
+
+test('다중 배치안과 활성 배치안은 왕복 저장되고 items가 동기화된다', () => {
+  const layouts = [
+    { id: 'layout-1', name: '배치안 1', items: [validItem] },
+    { id: 'layout-2', name: '배치안 2', items: [] },
+  ]
+  const project: Project = {
+    version: 1,
+    floorplan: null,
+    items: [validItem],
+    layouts,
+    activeLayoutId: 'layout-2',
+  }
+  expect(saveProject(project)).toEqual({ ok: true })
+  const loaded = loadProject()
+  expect(loaded?.layouts).toEqual(layouts)
+  expect(loaded?.activeLayoutId).toBe('layout-2')
+  expect(loaded?.items).toEqual([])
+})
+
+test.each([
+  ['빈 배열', { layouts: [] }],
+  [
+    '최대 개수 초과',
+    {
+      layouts: Array.from({ length: 6 }, (_, index) => ({
+        id: `layout-${index + 1}`,
+        name: `배치안 ${index + 1}`,
+        items: [],
+      })),
+      activeLayoutId: 'layout-1',
+    },
+  ],
+  [
+    '중복 id',
+    {
+      layouts: [
+        { id: 'dup', name: '배치안 1', items: [] },
+        { id: 'dup', name: '배치안 2', items: [] },
+      ],
+      activeLayoutId: 'dup',
+    },
+  ],
+  [
+    '빈 이름',
+    {
+      layouts: [{ id: 'layout-1', name: '', items: [] }],
+      activeLayoutId: 'layout-1',
+    },
+  ],
+  [
+    'activeLayoutId 불일치',
+    {
+      layouts: [{ id: 'layout-1', name: '배치안 1', items: [] }],
+      activeLayoutId: 'missing',
+    },
+  ],
+  ['layouts 없이 activeLayoutId만 존재', { activeLayoutId: 'layout-1' }],
+])('손상된 배치안(%s)은 null', (_label, override) => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, ...override }))
+  expect(loadProject()).toBeNull()
 })

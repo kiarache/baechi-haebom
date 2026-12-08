@@ -1,4 +1,6 @@
-import type { Project, Rotation } from '../model/types'
+import type { LayoutVariant, Project, Rotation } from '../model/types'
+import { isItemColor } from '../model/colors'
+import { MAX_LAYOUTS } from '../model/layouts'
 
 export const STORAGE_KEY = 'baechi-haebom:project:v1'
 
@@ -31,7 +33,9 @@ function isCalibration(value: unknown): boolean {
 
 function isItem(value: unknown): boolean {
   if (!isRecord(value)) return false
+  const colorValid = value.color === undefined || isItemColor(value.color)
   return (
+    colorValid &&
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     isFiniteNumber(value.wCm) &&
@@ -39,6 +43,18 @@ function isItem(value: unknown): boolean {
     isFiniteNumber(value.xCm) &&
     isFiniteNumber(value.yCm) &&
     isRotation(value.rotation)
+  )
+}
+
+function isLayoutVariant(value: unknown): value is LayoutVariant {
+  if (!isRecord(value)) return false
+  return (
+    typeof value.id === 'string' &&
+    value.id.trim() !== '' &&
+    typeof value.name === 'string' &&
+    value.name.trim() !== '' &&
+    Array.isArray(value.items) &&
+    value.items.every(isItem)
   )
 }
 
@@ -58,16 +74,39 @@ function isProject(value: unknown): value is Project {
     const calibration = value.floorplan.calibration
     if (calibration !== undefined && calibration !== null && !isCalibration(calibration)) return false
   }
-  return value.items.every(isItem)
+  if (!value.items.every(isItem)) return false
+
+  const { layouts, activeLayoutId } = value
+  if (layouts === undefined) {
+    // activeLayoutId만 있는 손상 데이터는 거부한다.
+    return activeLayoutId === undefined
+  }
+  if (!Array.isArray(layouts)) return false
+  if (layouts.length < 1 || layouts.length > MAX_LAYOUTS) return false
+  if (!layouts.every(isLayoutVariant)) return false
+  const ids = layouts.map(layout => layout.id)
+  if (new Set(ids).size !== ids.length) return false
+  return typeof activeLayoutId === 'string' && ids.includes(activeLayoutId)
 }
 
-// 구버전 저장본의 빠진 calibration을 null로 채워 현재 스키마에 맞춘다.
+// 구버전 저장본의 빠진 calibration을 null로 채우고, 배치안이 있으면 활성 배치안 items로 맞춘다.
 function normalizeProject(project: Project): Project {
-  if (project.floorplan === null) return project
-  return {
-    ...project,
-    floorplan: { ...project.floorplan, calibration: project.floorplan.calibration ?? null },
-  }
+  const withCalibration =
+    project.floorplan === null
+      ? project
+      : {
+          ...project,
+          floorplan: {
+            ...project.floorplan,
+            calibration: project.floorplan.calibration ?? null,
+          },
+        }
+  if (withCalibration.layouts === undefined) return withCalibration
+  const active = withCalibration.layouts.find(
+    layout => layout.id === withCalibration.activeLayoutId,
+  )
+  if (active === undefined) return withCalibration
+  return { ...withCalibration, items: active.items }
 }
 
 function isQuotaExceeded(error: unknown): boolean {
